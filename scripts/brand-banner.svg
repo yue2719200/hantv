@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-label="HanTV 韩视">
+  <rect width="640" height="360" fill="#0f171d"/>
+  <rect x="26" y="26" width="588" height="308" rx="22" fill="#111b22" stroke="#25333d" stroke-width="2"/>
+  <rect x="64" y="90" width="42" height="180" rx="21" fill="#f4f0e8"/>
+  <rect x="174" y="90" width="42" height="180" rx="21" fill="#f4f0e8"/>
+  <path d="M126 129v102l88-51z" fill="#ff7a56"/>
+  <circle cx="222" cy="82" r="8" fill="#56d6a2"/>
+  <text x="274" y="181" fill="#f4f0e8" font-family="Segoe UI, Malgun Gothic, Microsoft YaHei, sans-serif" font-size="86" font-weight="700" letter-spacing="-3">HanTV</text>
+  <circle cx="558" cy="168" r="7" fill="#ff7a56"/>
+  <text x="278" y="232" fill="#9cafb9" font-family="Malgun Gothic, Microsoft YaHei, Segoe UI, sans-serif" font-size="24" letter-spacing="3">韩视  ·  한국 라이브</text>
+</svg>

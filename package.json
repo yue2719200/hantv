@@ -1,0 +1,29 @@
+{
+  "name": "yuauxuan-tv-hub",
+  "version": "0.5.5",
+  "private": true,
+  "type": "module",
+  "description": "家庭 IPTV Hub：代理更新、频道去重、源探测、优选与跨端播放",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch src/server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "probe": "node src/cli.mjs",
+    "vendor": "node scripts/copy-vendor.mjs",
+    "audit:public": "node scripts/public-audit.mjs --tracked",
+    "build:demo": "node scripts/build-sync.mjs --demo",
+    "public:export-data": "node scripts/export-public-data.mjs",
+    "github:sync": "node scripts/publish-github.mjs",
+    "github:sync:private": "node scripts/publish-private-github.mjs",
+    "github:sync:all": "node scripts/publish-github.mjs && node scripts/publish-private-github.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bonjour-service": "^1.4.4",
+    "hls.js": "^1.7.5",
+    "mpegts.js": "^1.8.2",
+    "proxy-agent": "^8.0.3"
+  }
+}

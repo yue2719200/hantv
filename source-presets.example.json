@@ -1,0 +1,10 @@
+{
+  "sources": [
+    {
+      "id": "example",
+      "name": "Example playlist",
+      "url": "https://example.invalid/playlist.m3u",
+      "enabled": false
+    }
+  ]
+}

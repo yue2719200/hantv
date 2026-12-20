@@ -1,0 +1,29 @@
+{
+  "name": "HanTV 韩视",
+  "short_name": "HanTV",
+  "description": "先检测频道与线路状态，再开始播放的家庭 IPTV 工具。",
+  "lang": "ko",
+  "dir": "ltr",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070c14",
+  "theme_color": "#070c14",
+  "categories": ["entertainment", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

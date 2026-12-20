@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#101214">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>HanTV 韩视 · 실시간 채널</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{
+  color-scheme:dark;
+  font:15px/1.45 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  background:#101214;color:#e7ebed;
+  --panel:#15181b;--panel-2:#1a1e21;--line:#292f34;--line-soft:#202529;
+  --muted:#98a3aa;--faint:#707b82;--text:#e7ebed;
+  --accent:#8fc7f4;--accent-bg:#1c2d3a;--focus:#b9dcf8;
+  --good:#79d39b;--slow:#efbd70;--bad:#ee8585;--unknown:#98a3aa;
+}
+html,body{margin:0;min-height:100%;background:var(--panel)}
+body{height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(340px,390px) minmax(0,1fr);overflow:hidden}
+button,input,select{font:inherit;color:inherit;background:#202529;border:1px solid #394147;border-radius:5px;padding:7px 11px;min-width:0}
+button,select{cursor:pointer}
+button:hover{background:#293137;border-color:#4a555d}
+button:active{background:#303a41}
+button:disabled{opacity:.55;cursor:default}
+input:hover,select:hover{border-color:#4a555d}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.list-pane{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
+.list-head{display:flex;align-items:center;gap:12px;padding:16px 16px 12px}
+.heading{display:flex;align-items:baseline;gap:9px;min-width:0;flex:1}
+h1,h2,h3,p{margin:0}
+h1{font-size:19px;line-height:1.2;font-weight:650;letter-spacing:.01em}
+.count{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head-actions{display:flex;gap:7px}
+.head-actions button{white-space:nowrap}
+.filters{display:grid;grid-template-columns:minmax(0,1fr) 42%;gap:8px;padding:0 16px 10px}
+.filters select{padding-inline:7px;font-size:14px}
+.station-sub:empty{display:none}
+.search input{width:100%}
+.search input::placeholder{color:var(--faint)}
+.scan{padding:0 16px 10px;border-bottom:1px solid var(--line-soft)}
+.scan-copy{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font-size:11px;margin-bottom:5px}
+#probeCount{font-variant-numeric:tabular-nums;white-space:nowrap}
+.scan-track{height:2px;background:#262c30;overflow:hidden}
+#probeBar{display:block;width:0;height:100%;background:#6da9d5;transition:width .18s linear}
+.rows{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#3d464d transparent}
+.station{width:100%;min-height:58px;display:grid;grid-template-columns:36px minmax(0,1fr) auto 32px;align-items:center;gap:9px;padding:9px 14px 9px 16px;border:0;border-top:1px solid var(--line-soft);border-radius:0;text-align:left;background:transparent;content-visibility:auto;contain-intrinsic-size:58px}
+.station:first-child{border-top:0}
+.station:hover{background:#1c2125}
+.station:focus-visible{position:relative;z-index:1;outline:2px solid var(--focus);outline-offset:-2px;background:#20282e}
+.station[aria-current="true"]{background:var(--accent-bg)}
+.station[aria-current="true"] .station-name{color:#d4ebfc}
+.station-index{color:var(--faint);font-size:11px;font-variant-numeric:tabular-nums}
+.station-copy{min-width:0;display:block}
+.station-name{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:520}
+.station-sub{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px;overflow:hidden;text-overflow:ellipsis}
+.station-health{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;max-width:148px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.health-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--unknown);flex:none}
+.station-health.good{color:var(--good)}.station-health.good .dot{background:var(--good)}
+.station-health.slow{color:var(--slow)}.station-health.slow .dot{background:var(--slow)}
+.station-health.bad{color:var(--bad)}.station-health.bad .dot{background:var(--bad)}
+.station-health.unknown .dot,.station-health.stale .dot{background:var(--unknown)}
+.station-health.stale{color:var(--muted)}
+.station-lines{text-align:right;color:var(--faint);font-size:11px;font-variant-numeric:tabular-nums}
+.empty{padding:34px 20px;text-align:center;color:var(--muted)}
+.watch-pane{min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;padding:clamp(18px,3vw,48px);background:#121517}
+.player-shell{width:min(100%,1180px);min-width:0;display:flex;flex-direction:column;gap:12px}
+#screen{position:relative;width:100%;aspect-ratio:16/9;max-height:68vh;background:#000;border:1px solid #272d31;overflow:hidden}
+video{width:100%;height:100%;display:block;background:#000;object-fit:contain}
+#start{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:112px;border-color:#a8cee9;background:#d8ecfb;color:#102331;font-weight:650;padding:10px 20px;white-space:nowrap}
+#start:hover{background:#edf7ff;border-color:#d8ecfb}
+.player-head{display:flex;align-items:flex-start;gap:14px;padding-top:1px}
+.title-block{flex:1;min-width:0}
+#title{font-size:22px;line-height:1.25;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#channel-meta{display:block;color:var(--muted);font-size:12px;margin-top:4px;min-height:18px}
+#star{flex:none;min-width:70px}
+#star[aria-pressed="true"]{color:#f0d39d;border-color:#695a3c;background:#2b261b}
+.controls{display:flex;align-items:flex-end;gap:9px;flex-wrap:wrap}
+.line-picker,.quality-picker{display:flex;align-items:center;gap:7px;min-width:0;color:var(--muted);font-size:12px}
+.line-picker{flex:1;min-width:190px}
+.line-picker select{flex:1;width:100%;color:var(--text);font-size:13px}
+.quality-picker{flex:none}
+.control-actions{display:flex;gap:7px;margin-left:auto}
+.control-actions button{font-size:13px;white-space:nowrap}
+#status{min-height:20px;color:var(--muted);font-size:12px;line-height:1.45}
+#status.error{color:#f0a0a0}
+dialog{width:min(560px,calc(100vw - 28px));max-height:min(760px,calc(100dvh - 28px));padding:0;color:var(--text);background:#181c1f;border:1px solid #414a51;border-radius:8px;box-shadow:0 18px 60px #000a}
+dialog::backdrop{background:#000b}
+.dialog-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;background:#181c1f;border-bottom:1px solid var(--line)}
+.dialog-head h2{font-size:18px}
+.dialog-body{padding:16px 18px 20px;overflow:auto}
+.dialog-body section{padding:15px 0;border-top:1px solid var(--line-soft)}
+.dialog-body section:first-of-type{border-top:0;padding-top:0}
+.dialog-body h3{font-size:13px;color:#cbd3d8;font-weight:600;margin-bottom:10px}
+.dialog-body p{color:var(--muted);font-size:12px;margin:8px 0}
+.field-note{margin-top:-3px!important}
+.dialog-body label{display:block;color:var(--muted);font-size:12px;margin:11px 0}
+.dialog-body label input{display:block;width:100%;margin-top:5px;color:var(--text)}
+.action-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#hint{color:var(--muted);font-size:12px;margin-bottom:12px}
+#note{margin-top:14px!important;padding-top:12px;border-top:1px solid var(--line-soft)}
+.dialog-body a{color:#add7f8}
+@media(max-width:900px){
+  body{grid-template-columns:minmax(310px,350px) minmax(0,1fr)}
+  .watch-pane{padding:18px}
+  #title{font-size:19px}
+}
+#lang{padding:6px 8px}
+#screen:fullscreen{width:100%;height:100%;max-height:none;aspect-ratio:auto;border:0}
+@media (max-width:720px), (max-height:560px) and (orientation:landscape) {
+  body.touch-layout {
+    --gutter:12px;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    font-size:14px;
+    background:#0d1219;
+    -webkit-text-size-adjust:100%;
+  }
+  .touch-layout .list-pane{border:0;background:#111820}
+  .touch-layout .list-head{padding:6px var(--gutter);gap:6px}
+  .touch-layout h1{font-size:16px;white-space:nowrap}
+  .touch-layout .count{display:none}
+  .touch-layout .head-actions{gap:4px}
+  .touch-layout button,.touch-layout select,.touch-layout #lang{
+    padding:0 9px;min-height:38px;font-size:13px;border:0;border-radius:8px;
+    background:#202c39;color:#e4edf6;white-space:nowrap;touch-action:manipulation
+  }
+  .touch-layout #retest,.touch-layout #settings{background:transparent;color:#a4d9fc}
+  .touch-layout .filters{padding:0 var(--gutter) 6px;gap:6px;grid-template-columns:minmax(0,1fr) auto}
+  .touch-layout .search{min-width:0}
+  .touch-layout #query{min-height:38px;font-size:14px;background:#202c39;border:0;border-radius:8px}
+  .touch-layout .scan{padding:0 var(--gutter) 4px}
+  .touch-layout .scan-copy{margin-bottom:4px;gap:5px}
+  .touch-layout #probeText{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .touch-layout .station{
+    display:grid;grid-template-columns:28px minmax(0,1fr) auto;grid-template-rows:auto auto;
+    gap:2px 9px;min-height:56px;contain-intrinsic-size:56px;
+    padding:7px var(--gutter);background:transparent;border-radius:0;border-bottom:1px solid #202a35
+  }
+  .touch-layout .station[aria-current=true]{background:#1d374c;box-shadow:inset 3px 0 #88d1ff}
+  .touch-layout .station-index{grid-row:1/3;grid-column:1;color:#8c9cad}
+  .touch-layout .station-copy{grid-column:2;grid-row:1}
+  .touch-layout .station-name{font-size:15px;font-weight:600}
+  .touch-layout .station-sub{display:none}
+  .touch-layout .station-health{grid-row:2;grid-column:2;justify-content:flex-start;font-size:12px;max-width:100%;overflow:hidden}
+  .touch-layout .station-lines{grid-row:1/3;grid-column:3;color:#a8bacb;font-size:12px}
+  .touch-layout .watch-pane{padding:0;background:#090e14}
+  .touch-layout .player-shell{gap:0;min-height:0}
+  .touch-layout #screen{border:0}
+  .touch-layout #start{max-width:90%;overflow:hidden;text-overflow:ellipsis;padding:0 16px;color:#07203a;background:#aadfff}
+  .touch-layout .player-head{padding:3px var(--gutter);align-items:center;gap:6px}
+  .touch-layout #title{font-size:17px}
+  .touch-layout #channel-meta{display:none}
+  .touch-layout #star{min-width:0;color:#aadfff;background:transparent}
+  .touch-layout #star[aria-pressed=true]{color:#ffce78}
+  .touch-layout .controls{flex-wrap:nowrap;gap:6px;padding:0 var(--gutter);align-items:center}
+  .touch-layout .controls label{min-width:0}
+  .touch-layout .controls label span{display:none}
+  .touch-layout .controls select{min-width:0;max-width:100%}
+  .touch-layout .control-actions{gap:6px}
+  .touch-layout .quality-picker{max-width:23%}
+  .touch-layout #status{margin:0;padding:5px var(--gutter) 7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:0}
+  .touch-layout .rows{min-height:0}
+}
+@media (max-width:720px) and (orientation:portrait), (max-width:539px) {
+  body.touch-layout{display:flex;flex-direction:column}
+  .touch-layout .watch-pane{order:-1;flex:none}
+  .touch-layout .list-pane{flex:1}
+  .touch-layout #screen:not(:fullscreen){max-height:32vh;max-height:32dvh}
+  .touch-layout .controls{overflow-x:auto}
+}
+@media (min-width:540px) and (orientation:landscape) and (max-height:560px),
+       (min-width:540px) and (max-width:720px) and (orientation:landscape) {
+  body.touch-layout{
+    --gutter:9px;
+    display:grid;grid-template-columns:clamp(240px,32vw,340px) minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr)
+  }
+  .touch-layout .list-pane{border-right:1px solid #253241}
+  .touch-layout .list-head{padding-block:3px}
+  .touch-layout .head-actions{gap:0}
+  .touch-layout .filters{padding-bottom:4px}
+  .touch-layout .station{min-height:52px;padding-block:5px;gap:1px 6px}
+  .touch-layout .player-shell{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto auto auto}
+  .touch-layout #screen:not(:fullscreen){aspect-ratio:auto;height:100%;max-height:none;min-height:0}
+  .touch-layout .player-head{padding-block:1px}
+  .touch-layout #status{padding-block:3px}
+  .touch-layout .controls{overflow-x:auto}
+}
+@media (max-width:800px) and (orientation:landscape) and (max-height:560px) {
+  .touch-layout .heading{display:none}
+  .touch-layout .head-actions{width:100%;justify-content:space-between}
+  .touch-layout #query{font-size:13px;padding-inline:7px}
+}
+@media (max-height:500px) and (orientation:portrait), (max-width:539px) and (orientation:landscape) {
+  body.touch-layout{overflow:auto}
+  .touch-layout .list-pane{min-height:310px}
+}
+body.cinema{grid-template-columns:minmax(0,1fr)}
+body.cinema .list-pane{display:none}
+body.cinema .watch-pane{padding:10px;align-items:stretch}
+body.cinema .player-shell{width:100%;max-width:none;height:100%;gap:8px}
+body.cinema #screen{flex:1;max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);aspect-ratio:auto}
+body.cinema .player-head{padding:4px 6px 0}
+body.guide {
+  --muted:#a1b0c3;
+  --faint:#8698ae;
+  --panel:#101924;
+  --accent:#82d6ff;
+  display:grid;
+  grid-template-columns:17vw 35vw 48vw;
+  grid-template-rows:10vh 82vh 8vh;
+  font:1.42vw/1.35 Roboto,"Segoe UI","Microsoft YaHei",sans-serif;
+  background:#0b131e;
+  color:#f1f6fc;
+}
+.guide .list-pane,.guide .filters,.guide .list-head,.guide .head-actions{display:contents}
+.guide .heading,.guide #filter,.guide .station-sub,.guide #pip{display:none}
+.guide #groups,.guide .search{background:#101c2b;grid-column:1}
+.guide .search{grid-row:1;padding:2.6vh 1.15vw 0 1.8vw}
+.guide #groups{grid-row:2;display:flex;flex-direction:column;padding:0 1vw 2vh 1.5vw;gap:.65vh}
+.guide #groups button,.guide #groups select,.guide #query{
+  display:flex;align-items:center;justify-content:space-between;text-align:left;border:0;
+  font-size:1.33vw;height:6.6vh;padding:0 .95vw;background:transparent;color:#bdcbdd;border-radius:.42vw
+}
+.guide #groups button[aria-pressed=true]{background:#21364d;color:#98ddff;font-weight:600}
+.guide #groups small{font-size:1.12vw;opacity:.77}
+.guide #groups #retest{margin-top:auto}
+.guide #query{background:#1a2a3d;font-size:1.18vw;height:5.6vh}
+.guide #guideHeading{grid-area:1/2;align-self:center;padding-left:1.9vw;font-size:1.74vw;font-weight:600}
+.guide #guideHeading small{font-weight:400;font-size:1.18vw;margin-left:1vw;color:var(--muted)}
+.guide .rows,.guide .empty{grid-area:2/2;min-height:0;padding:0 .8vw 0 1vw;scrollbar-width:none}
+.guide .rows::-webkit-scrollbar{display:none}
+.guide .empty{align-self:center;text-align:center;color:var(--muted);font-size:1.3vw}
+.guide .station{
+  grid-template-columns:3vw minmax(0,1fr) auto 3vw;gap:.52vw;padding:0 .92vw;
+  height:8.2vh;min-height:0;border:0;border-radius:.35vw;content-visibility:visible;
+  background:#152130;box-shadow:inset 0 -.25vh #0b131e
+}
+.guide .station-index,.guide .station-lines{font-size:1.11vw}
+.guide .station-name{font-size:1.52vw;font-weight:500}
+.guide .station-health{max-width:10vw;font-size:1.18vw;gap:.46vw}
+.guide .health-text{overflow:hidden;text-overflow:ellipsis}
+.guide .dot{width:.55vw;height:.55vw;flex:none}
+.guide .station[aria-current=true]{background:#21374a}
+.guide .station[aria-current=true] .station-name{color:var(--accent)}
+.guide .station.saved .station-name:before{content:"★ ";color:#ffd18a}
+.guide .watch-pane{grid-area:1/3/3/4;background:transparent;align-items:flex-start;padding:0 2.45vw 0 1.35vw;order:0}
+.guide .player-shell{width:100%;gap:1.9vh}
+.guide #timeBar{height:8.1vh;display:flex;align-items:center;justify-content:flex-end;gap:1.2vw;color:var(--muted);font-size:1.22vw}
+.guide #timeBar time{font-size:1.75vw;color:#f1f6fc;font-variant-numeric:tabular-nums}
+.guide #screen{height:24.86vw;max-height:46vh;flex:none;border:0;border-radius:.45vw}
+.guide #scenery{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.guide #video{position:relative}
+.guide #screen.idle #video{visibility:hidden}
+.guide #start{color:white;background:#071728a8;border:1px solid #ffffff42;border-radius:3vw;font-size:1.45vw;max-width:93%;overflow:hidden;text-overflow:ellipsis;padding:1.25vh 1.5vw}
+.guide #start:before{content:"▶";margin-right:.7em}
+.guide .player-head{align-items:center;padding:1vh 0 0}
+.guide #title{font-size:2.38vw;font-weight:600}
+.guide #channel-meta,.guide #status{font-size:1.25vw;min-height:0;margin:0;padding:0;border:0}
+.guide #status{order:2;max-height:6.9vh;overflow:hidden}
+.guide .controls{order:3;display:flex;gap:.5vw;flex-wrap:nowrap;align-items:center;padding:0}
+.guide .controls span{display:none}
+.guide .controls label{min-width:0;gap:0}
+.guide .controls select,.guide .control-actions button,.guide #star{
+  font-size:1.25vw;padding:0 .8vw;border:0;background:#233349;color:#e4edf8;height:6vh;border-radius:.36vw;min-width:0
+}
+  .guide .controls .quality-picker{max-width:11vw}
+.guide .control-actions{gap:.5vw}
+.guide .scan{grid-area:3/1/4/3;padding:1.45vh 2.5vw;background:#101c2b;border:0}
+.guide .scan-copy{font-size:1.13vw;margin-bottom:.65vh}
+.guide #keys{grid-area:3/3;display:flex;align-items:center;justify-content:flex-end;padding-right:2.45vw;font-size:1.2vw;color:#c1d1e4;background:#101c2b;white-space:pre}
+.guide #panel{width:66vw;max-width:90vw;font-size:1.35vw}
+.guide :is(button,select,input):focus,.guide #groups :focus,.guide #query:focus,.guide .station:focus,.guide #star:focus,.guide #start:focus{
+  outline:none;color:#092038;background:#a1ddff;box-shadow:none
+}
+.guide .station:focus span,.guide .station[aria-current=true]:focus .station-name,.guide .station:focus .station-name:before{color:#082239}
+.guide #groups button:focus,.guide .control-actions button:focus,.guide .controls select:focus{background:#a1ddff;color:#092038}
+.guide #screen:focus{outline:none}
+.guide .station-index,.guide .station-lines{color:#a3b4cb}
+.guide .station-lines{white-space:nowrap}
+.guide #channel-meta{margin-top:.65vh}
+.guide .controls{margin-top:1.1vh}
+.guide .station:focus .dot{box-shadow:0 0 0 1px #16314980}
+.guide.cinema #screen{position:fixed;inset:0;width:100vw;height:100vh;max-height:none;z-index:8;border-radius:0;background:black}
+.guide #banner{display:none}
+.guide.cinema #banner.show{display:block;position:fixed;bottom:0;left:0;width:100%;padding:10vh 4vw 5vh;background:linear-gradient(transparent,#030913e8);font-size:2vw;color:white;z-index:9}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+html.native-live,html.native-live body,html.native-live .watch-pane,html.native-live #screen{background:transparent!important}
+.native-live #video,.native-live #scenery{visibility:hidden}
+body.apk.cinema #screen{position:fixed!important;inset:0;width:100%;height:100%;max-height:none!important;border:0;z-index:20;aspect-ratio:auto}
+.apk.cinema .player-head,.apk.cinema .controls,.apk.cinema #status,.apk.cinema #groups,.apk.cinema #keys,.apk.cinema #guideHeading,.apk.cinema #timeBar,.apk.cinema #banner{display:none!important}
+.apk #video{pointer-events:none}
+#deck{position:absolute;inset:0;z-index:2;color:white;touch-action:none;user-select:none;font:500 clamp(13px,1.45vw,23px)/1.3 Roboto,sans-serif}
+#deck .glass{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:3% 4%;background:linear-gradient(#030a16ba,transparent 38%,transparent 54%,#020811db);opacity:0;transition:opacity .18s;pointer-events:none}
+#deck.visible .glass{opacity:1;pointer-events:auto}
+#deck header,#deck footer{display:flex;gap:.7em;align-items:center}
+#deck strong{font-size:1.32em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#deck small{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+#deck button{background:transparent;border:none;color:white;border-radius:2em;padding:.58em .8em;min-height:40px;font-weight:600;white-space:nowrap}
+#deck button:focus-visible,#deck button.hot{background:white;color:#0b1826;outline:none}
+#deck #transport{display:flex;gap:1.4em;align-items:center;justify-content:center;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+#transport button{background:#09142294;font-size:1.25em;width:2.6em;height:2.6em;padding:0}
+#deck #pauseLive{background:#fff;color:#142034;font-size:1.55em}
+#deck #edge{margin-right:auto;color:#ff7869;letter-spacing:.06em}
+#deck #edge.hot{color:#a92b24}
+#deck output{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);background:#091422cb;padding:.45em 1em;border-radius:2em;white-space:nowrap}
+#deck output:empty{display:none}
+.guide:not(.cinema) #deck{font-size:1.12vw}
+@media(max-width:600px){#deck footer,#deck header{gap:2px}#deck button{padding:5px 8px}#deck .glass{padding:1% 2%}#deck output{top:23%}}
+</style>
+</head>
+<body>
+<aside class="list-pane" aria-label="频道列表" data-i18n-aria="channelListAria">
+  <header class="list-head">
+    <div class="heading"><h1 data-i18n="channels">频道</h1><span id="count" class="count"></span></div>
+    <div class="head-actions">
+      <button id="retest" data-i18n="retest">复测</button>
+      <button id="settings" data-i18n="sync">同步</button>
+      <select id="lang" aria-label="界面语言" data-i18n-aria="language">
+        <option value="ko">한국어</option>
+        <option value="zh">中文</option>
+      </select>
+    </div>
+  </header>
+  <div class="filters">
+    <label class="search"><span class="sr-only" data-i18n="searchPlaceholder">搜索频道或地区</span><input id="query" type="search" placeholder="搜索频道或地区" data-i18n-placeholder="searchPlaceholder" aria-label="搜索频道或地区" data-i18n-aria="searchAria" autocomplete="off"></label>
+    <select id="filter" aria-label="筛选频道" data-i18n-aria="filterAria">
+      <option value="" data-i18n="filterAll">全部直播</option>
+      <option value="major" data-i18n="filterMajor">大台</option>
+      <option value="region" data-i18n="filterRegion">SBS 地方台</option>
+      <option value="fav" data-i18n="filterFav">收藏</option>
+      <option value="good" data-i18n="filterGood">有响应</option>
+    </select>
+  </div>
+  <div class="scan" aria-label="线路检测进度" data-i18n-aria="probeAria">
+    <div class="scan-copy"><span id="probeText" data-i18n="probeReady">准备检测线路</span><span id="probeCount"></span></div>
+    <div class="scan-track"><i id="probeBar"></i></div>
+  </div>
+  <div id="rows" class="rows"></div>
+  <div id="empty" class="empty" hidden data-i18n="empty">没有符合条件的频道</div>
+</aside>
+<main class="watch-pane">
+  <section class="player-shell" aria-label="播放器" data-i18n-aria="playerAria">
+    <div id="screen">
+      <video id="video" playsinline controls preload="metadata"></video>
+      <div id="deck" hidden>
+        <div class="glass">
+          <header><strong id="stationLabel"></strong><small id="streamInfo"></small></header>
+          <div id="transport"><button id="previousLive">❮</button><button id="pauseLive">Ⅱ</button><button id="nextLive">❯</button></div>
+          <footer><button id="edge">● LIVE</button><button id="switchLine"></button><button id="switchQuality"></button><button id="switchAudio" hidden></button><button id="fillLive"></button><button id="expandLive">⛶</button></footer>
+        </div>
+        <output id="liveHint"></output>
+      </div>
+      <button id="start" data-i18n="chooseChannel">选择频道</button>
+    </div>
+    <div class="player-head">
+      <div class="title-block"><h2 id="title" data-i18n="chooseChannel">选择频道</h2><span id="channel-meta"></span></div>
+      <button id="star" type="button" aria-pressed="false" data-i18n="favorite">收藏</button>
+    </div>
+    <div class="controls">
+      <label class="line-picker"><span data-i18n="line">线路</span><select id="line" aria-label="播放线路" data-i18n-aria="linePickerAria"></select></label>
+      <label id="quality-wrap" class="quality-picker" hidden><span data-i18n="quality">清晰度</span><select id="quality" aria-label="清晰度" data-i18n-aria="qualityAria"></select></label>
+      <div class="control-actions"><button id="retry" type="button" data-i18n="retry">重试</button><button id="pip" type="button" hidden data-i18n="pip">画中画</button><button id="fs" type="button" data-i18n="fullscreen">全屏</button></div>
+    </div>
+    <p id="status" aria-live="polite" data-i18n="defaultStatus">点击频道播放 · 响应时间由本机检测</p>
+  </section>
+</main>
+<dialog id="panel" aria-labelledby="panel-title">
+  <div class="dialog-head"><h2 id="panel-title" data-i18n="dialogTitle">频道与同步</h2><button id="close" type="button" data-i18n="close">关闭</button></div>
+  <div class="dialog-body">
+    <p id="hint"></p>
+    <section id="proxy-section" hidden>
+      <h3 data-i18n="proxyTitle">iKuuu 网络加速</h3>
+      <p id="proxyStateText" class="field-note"></p>
+      <p class="field-note" data-i18n="proxyDescription">仅 APK 生效。只作用于本应用的 WebView；是否经节点由订阅分流规则决定，不修改电视系统 VPN，其他应用不受影响。</p>
+      <label><span data-i18n="proxyUrl">Clash / Mihomo 订阅链接</span><input id="proxyUrl" type="password" inputmode="url" autocomplete="off" spellcheck="false" data-i18n-placeholder="proxyUrlPlaceholder" placeholder="粘贴 iKuuu 的 Clash / Mihomo 订阅链接"></label>
+      <div class="action-row">
+        <button id="proxyLogin" type="button" data-i18n="proxyLogin">登录 iKuuu</button>
+        <button id="proxySave" type="button" data-i18n="proxySave">保存并连接</button>
+        <button id="proxyRefresh" type="button" data-i18n="proxyRefresh">更新节点</button>
+        <button id="proxyDisable" type="button" data-i18n="proxyDisable">暂停加速</button>
+        <button id="proxyForget" type="button" data-i18n="proxyForget">删除配置</button>
+      </div>
+      <p class="field-note" data-i18n="proxyPrivate">订阅和节点只保存在这个 APK 的私有目录，不上传云端、不写进频道表或导出文件。暂停加速后全部直连；规则判为直连的频道不依赖节点。</p>
+    </section>
+    <section>
+      <h3 data-i18n="channelTable">频道表</h3>
+      <div class="action-row"><button id="refresh" data-i18n="refreshSources">更新韩国源</button><button id="import" type="button" data-i18n="importTable">导入频道表</button><button id="export" type="button" data-i18n="exportTable">导出当前表</button></div>
+      <input type="file" hidden id="file" accept=".json,application/json">
+    </section>
+    <section>
+      <h3 data-i18n="cloudRelay">云端中转</h3>
+      <p class="field-note" data-i18n="cloudDescription">频道表加密后同步到 Cloudflare。电脑更新源，手机和电视盒子只需读取同一个频道表。</p>
+      <label><span data-i18n="relayHost">中转地址</span><input id="host" placeholder="https://…workers.dev" autocomplete="off" spellcheck="false"></label>
+      <label><span data-i18n="pairCode">配对码</span><input type="password" id="code" maxlength="24" autocomplete="off" spellcheck="false"></label>
+      <div class="action-row"><button id="pair" data-i18n="connectSync">连接并同步</button><button id="forget" data-i18n="unpair">取消配对</button></div>
+    </section>
+    <section id="android-section" hidden>
+      <h3 data-i18n="tvSection">电视端</h3>
+      <p id="tvHint" class="field-note" data-i18n="tvHint"></p>
+      <div class="action-row"><button id="lan" type="button" data-i18n="tvLan">局域网 Hub</button><button id="exit" type="button" data-i18n="tvExit">退出应用</button></div>
+    </section>
+    <p id="note" data-i18n="footerNote">浏览器可能限制跨域或 HTTP 直播。无法直连时可用安卓 APK 或家庭 Hub；浏览器受限的线路会显示“待试播”，播放时仍会自动换线。</p>
+  </div>
+</dialog>
+<script>/*HLS*/</script>
+<script>
+/*BUNDLE*/
+const runtime = /*RUNTIME*/{};
+const seed = /*SEED*/null;
+</script>
+<script>/*WATCH*/</script>
+</body>
+</html>

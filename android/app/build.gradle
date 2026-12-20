@@ -1,0 +1,63 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.yuauxuan.tv"
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    defaultConfig {
+        applicationId "com.yuauxuan.tv"
+        minSdk 23
+        targetSdk 35
+        versionCode 17
+        versionName "0.5.5"
+        buildConfigField "String", "ENTRY_ASSET", "\"app-public.html\""
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a"
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
+        local {
+            initWith debug
+            versionNameSuffix "-local"
+            debuggable false
+            buildConfigField "String", "ENTRY_ASSET", "\"app-local.html\""
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.media3:media3-exoplayer:1.5.1"
+    implementation "androidx.media3:media3-exoplayer-hls:1.5.1"
+    implementation "androidx.media3:media3-exoplayer-dash:1.5.1"
+    implementation "androidx.media3:media3-datasource-okhttp:1.5.1"
+    implementation files("libs/libmihomo-android-v0.3.22.aar")
+    implementation "androidx.webkit:webkit:1.12.1"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.21"
+}

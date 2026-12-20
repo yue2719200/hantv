@@ -1,0 +1,6 @@
+{
+  "url": "https://iptv-home.rk2027-8a546516.workers.dev/",
+  "visibility": "public",
+  "data": "sanitized-only",
+  "service": "cloudflare-worker"
+}

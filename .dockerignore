@@ -1,0 +1,12 @@
+node_modules
+data
+work
+outputs
+android
+test
+.git
+.gitignore
+.idea
+.env
+*.log
+*.iml

@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#080d16" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="HanTV 韩视：先检测频道是否可看，再选择合适的线路播放。" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="HanTV 韩视" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <title>HanTV 韩视</title>
+  </head>
+  <body>
+    <svg class="svg-sprite" aria-hidden="true">
+      <symbol id="i-tv" viewBox="0 0 24 24">
+        <path d="M4 5.5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z" />
+        <path d="m8 2 4 3.5L16 2M8 22h8M12 18.5V22" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-4-4" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 7v5h-5M4 17v-5h5" />
+        <path d="M6.1 8.3A7 7 0 0 1 18.7 7M5.3 17A7 7 0 0 0 17.9 15.7" />
+      </symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.3 4.3L19 7" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3.5 2" />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="m8 5 11 7-11 7V5Z" />
+      </symbol>
+      <symbol id="i-chevr" viewBox="0 0 24 24">
+        <path d="m9 6 6 6-6 6" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="m15 18-6-6 6-6" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24">
+        <path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v6M12 7.5v.1" />
+      </symbol>
+      <symbol id="i-full" viewBox="0 0 24 24">
+        <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" />
+      </symbol>
+      <symbol id="i-share" viewBox="0 0 24 24">
+        <path d="M12 16V3M7.5 7.5 12 3l4.5 4.5M5 12v8h14v-8" />
+      </symbol>
+      <symbol id="i-signal" viewBox="0 0 24 24">
+        <path d="M4 19v-4M9 19V9M14 19V5M19 19V2" />
+      </symbol>
+      <symbol id="i-star" viewBox="0 0 24 24">
+        <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z" />
+      </symbol>
+    </svg>
+
+    <div class="app-shell" id="appShell">
+      <header class="topbar">
+        <h1 id="viewTitle">全部频道</h1>
+
+        <div class="topbar__summary" aria-label="频道概况">
+          <span class="summary-stat summary-stat--ok">
+            <b id="statUsable">—</b>
+            <span>可看</span>
+          </span>
+          <span class="summary-divider" aria-hidden="true">/</span>
+          <span class="summary-stat">
+            <b id="statTotal">—</b>
+            <span>频道</span>
+          </span>
+          <span class="summary-meta" id="generatedPill">等待同步</span>
+        </div>
+
+        <div class="topbar__actions">
+          <label class="search-box" for="channelSearch">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <input id="channelSearch" type="search" inputmode="search" placeholder="搜索频道或线路" autocomplete="off" />
+            <button class="search-clear is-hidden" id="searchClear" type="button" aria-label="清除搜索">
+              <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+            </button>
+          </label>
+          <button class="button button--ghost button--icon" id="refreshButton" type="button" aria-label="刷新源并重新探测" title="刷新源并重新探测">
+            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+            <span class="button__label">同步源</span>
+          </button>
+          <button class="button button--ghost button--icon" id="settingsButton" type="button" aria-label="打开设置" title="设置">
+            <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+            <span class="button__label">设置</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="sidebar" id="sidebar" aria-label="频道筛选">
+          <div class="sidebar__heading">
+            <span>浏览</span>
+            <span class="live-mark" id="connectionPill"><i></i><span>连接中</span></span>
+          </div>
+          <nav class="filter-nav kind-nav" id="kindNav" aria-label="按频道类型浏览">
+            <button class="filter-button is-active" type="button" data-kind="all">
+              <span>全部频道</span><b id="countKindAll">0</b>
+            </button>
+            <button class="filter-button" type="button" data-kind="live">
+              <span>直播频道</span><b id="countLive">0</b>
+            </button>
+            <button class="filter-button" type="button" data-kind="regional">
+              <span>地方台</span><b id="countRegional">0</b>
+            </button>
+            <button class="filter-button" type="button" data-kind="replay">
+              <span>轮播节目</span><b id="countReplay">0</b>
+            </button>
+            <button class="filter-button" type="button" data-kind="favorites">
+              <span>我的收藏</span><b id="countFavorite">0</b>
+            </button>
+            <button class="filter-button" type="button" data-kind="recent">
+              <span>最近观看</span><b id="countRecent">0</b>
+            </button>
+          </nav>
+
+          <div class="sidebar__heading sidebar__heading--compact sidebar__heading--status">
+            <span>线路状态</span>
+          </div>
+          <nav class="filter-nav status-nav" id="filterNav" aria-label="按状态筛选">
+            <button class="filter-button is-active" type="button" data-filter="all">
+              <span>不限状态</span><b id="countAll">0</b>
+            </button>
+            <button class="filter-button" type="button" data-filter="online">
+              <span>可观看</span><b id="countOnline">0</b>
+            </button>
+            <button class="filter-button" type="button" data-filter="slow">
+              <span>较慢 / 待复测</span><b id="countSlow">0</b>
+            </button>
+            <button class="filter-button" type="button" data-filter="offline">
+              <span>不可观看</span><b id="countOffline">0</b>
+            </button>
+          </nav>
+
+          <section class="source-section" aria-labelledby="sourceHeading">
+            <div class="sidebar__heading sidebar__heading--compact">
+              <span id="sourceHeading">节目源</span>
+              <span id="sourceCount">0 个</span>
+            </div>
+            <div class="source-list" id="sourceList"></div>
+          </section>
+
+          <div class="sidebar__footer">
+            <button class="side-link" id="installButton" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-share"></use></svg>
+              <span><strong>手机观看</strong><small>iPhone 安装说明</small></span>
+              <svg class="icon side-link__arrow" aria-hidden="true"><use href="#i-chevr"></use></svg>
+            </button>
+
+          </div>
+        </aside>
+
+        <main class="main-panel" id="mainPanel">
+          <div class="main-head">
+            <div class="column-labels"><span>台号</span><span>频道</span><span>线路</span><span>响应</span><span>状态</span></div>
+            <button class="button button--secondary mobile-filter-button" id="mobileFilterButton" type="button" aria-expanded="false" aria-controls="sidebar">
+              <svg class="icon" aria-hidden="true"><use href="#i-signal"></use></svg>
+              <span>筛选</span>
+            </button>
+          </div>
+
+          <div class="stale-banner is-hidden" id="staleBanner" role="status">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+            <span id="staleBannerText">频道状态可能稍旧，正在等待重新探测。</span>
+            <button class="text-button" id="staleRefreshButton" type="button">立即刷新</button>
+          </div>
+
+          <div class="refresh-strip is-hidden" id="refreshStrip" role="status" aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="refreshStripText">正在更新播放列表并探测线路…</span>
+          </div>
+
+          <div class="channel-grid" id="channelGrid" aria-live="polite"></div>
+
+          <section class="empty-state is-hidden" id="emptyState">
+            <div class="empty-state__art" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <h2 id="emptyTitle">等待第一次同步</h2>
+            <p id="emptyText">HanTV 韩视会先拉取韩国源、合并重复频道，再逐条验证播放是否可用。</p>
+            <div class="empty-state__actions">
+              <button class="button button--primary" id="emptyRefreshButton" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                刷新并探测
+              </button>
+              <button class="button button--ghost" id="emptySettingsButton" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+                检查源设置
+              </button>
+            </div>
+          </section>
+        </main>
+
+        <aside class="details-panel" id="detailsPanel" aria-label="频道与候选线路">
+          <div class="details-empty" id="detailsEmpty">
+            <span class="details-empty__glyph" aria-hidden="true">↗</span>
+            <h2>选一个频道</h2>
+            <p>这里会列出该频道的全部平替源、可用状态、延迟与最近验证时间。</p>
+          </div>
+          <div class="details-content is-hidden" id="detailsContent">
+            <div class="details-head">
+              <div class="channel-avatar channel-avatar--large" id="detailAvatar"></div>
+              <div class="details-head__copy">
+                <p class="eyebrow" id="detailGroup">频道</p>
+                <h2 id="detailName">频道名称</h2>
+                <p id="detailMeta">0 条候选线路</p>
+              </div>
+              <div class="details-head__actions">
+                <button class="button button--ghost button--small detail-favorite" id="detailFavoriteButton" type="button" aria-pressed="false">
+                  <svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg>
+                  <span id="detailFavoriteText">收藏</span>
+                </button>
+                <button class="icon-button details-close" id="detailCloseButton" type="button" aria-label="关闭频道详情">
+                  <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="best-card" id="bestCard">
+              <div>
+                <span class="best-card__label" id="bestCardLabel">当前优选</span>
+                <strong id="bestSourceName">等待检测</strong>
+                <p id="bestReason">将优先使用最近一次实测最快且稳定的线路。</p>
+              </div>
+              <button class="button button--primary button--play" id="detailPlayBest" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg>
+                <span id="detailPlayBestText">播放</span>
+              </button>
+            </div>
+
+            <div class="candidate-head">
+              <h3>播放线路</h3>
+              <button class="text-button" id="detailProbeAll" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                全部复测
+              </button>
+            </div>
+            <div class="candidate-list" id="candidateList"></div>
+
+          </div>
+        </aside>
+        <button class="details-backdrop is-hidden" id="detailBackdrop" type="button" aria-label="关闭频道详情"></button>
+      </div>
+    </div>
+
+    <section class="player-layer is-hidden" id="playerLayer" role="dialog" aria-modal="true" aria-labelledby="playerTitle">
+      <div class="player-backdrop"></div>
+      <div class="player-shell">
+        <header class="player-head">
+          <button class="button button--glass" id="playerBack" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg>
+            返回频道
+          </button>
+          <div class="player-title-wrap">
+            <span class="status-pill" id="playerStatusPill"></span>
+            <div>
+              <p class="eyebrow">正在播放</p>
+              <h2 id="playerTitle">频道</h2>
+            </div>
+          </div>
+          <div class="player-head__actions">
+            <button class="button button--glass" id="playerProbeButton" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+              复测当前源
+            </button>
+            <button class="button button--glass" id="playerFullscreen" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-full"></use></svg>
+              全屏
+            </button>
+          </div>
+        </header>
+
+        <div class="player-stage">
+          <video id="video" playsinline controls preload="metadata"></video>
+          <div class="player-loading" id="playerLoading">
+            <span class="spinner spinner--large" aria-hidden="true"></span>
+            <strong id="playerLoadingTitle">正在连接线路…</strong>
+            <p id="playerLoadingText">先验证清单，再启动视频解码。</p>
+          </div>
+          <div class="player-error is-hidden" id="playerError" role="alert">
+            <span class="player-error__mark">!</span>
+            <strong id="playerErrorTitle">这条线路暂时无法起播</strong>
+            <p id="playerErrorText">你可以手动选择其他候选源。</p>
+            <button class="button button--primary" id="playerRetry" type="button">重新尝试</button>
+          </div>
+        </div>
+
+        <section class="player-dock">
+          <div class="player-identity-warning is-hidden" id="playerIdentityWarning" role="status">
+            <span class="identity-warning__mark" aria-hidden="true">!</span>
+            <div>
+              <strong>身份待确认 · 同名 URL 多身份</strong>
+              <p id="playerIdentityNames"></p>
+            </div>
+          </div>
+          <div class="player-current">
+            <div>
+              <p class="eyebrow">当前线路</p>
+              <strong id="playerSourceName">—</strong>
+              <span id="playerSourceMeta">—</span>
+            </div>
+            <p id="playerSwitchNote" aria-live="polite"></p>
+          </div>
+          <div class="player-sources" id="playerSources"></div>
+        </section>
+      </div>
+    </section>
+
+    <dialog class="modal modal--settings" id="settingsDialog" aria-labelledby="settingsTitle">
+      <form method="dialog" class="modal__form" id="settingsForm">
+        <header class="modal__head">
+          <div>
+            <p class="eyebrow">Hub 配置</p>
+            <h2 id="settingsTitle">源与探测设置</h2>
+          </div>
+          <button class="icon-button" id="settingsClose" type="button" aria-label="关闭设置">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+          </button>
+        </header>
+
+        <div class="modal__body">
+          <section class="form-section">
+            <div class="form-section__head">
+              <div>
+                <h3>播放列表源</h3>
+                <p>支持 M3U/M3U8。同台直播线路自动合并。</p>
+              </div>
+              <button class="button button--ghost button--small" id="addSourceButton" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                添加源
+              </button>
+            </div>
+            <div class="source-editor" id="sourceEditor"></div>
+          </section>
+
+          <section class="form-section form-grid">
+            <label class="field field--wide">
+              <span>Hub 代理地址 <small>用于拉源、探测与必要的同源中继</small></span>
+              <input id="proxyInput" type="url" inputmode="url" placeholder="http://127.0.0.1:7890" autocomplete="off" spellcheck="false" />
+              <small id="proxyHint">留空表示不修改；代理支持 HTTP(S) 与 SOCKS。</small>
+            </label>
+            <label class="check-field is-hidden" id="clearProxyRow">
+              <input id="clearProxy" type="checkbox" />
+              <span>清除已保存的代理配置</span>
+            </label>
+            <label class="field field--wide">
+              <span>Hub 管理令牌 <small>可选 · 仅保留在当前浏览器标签页</small></span>
+              <input id="adminTokenInput" type="password" placeholder="未启用管理鉴权时留空" autocomplete="off" spellcheck="false" />
+              <small id="adminTokenHint">若 Hub 启动时设置了 YUANXUAN_ADMIN_TOKEN，请在此填写；令牌只写入 sessionStorage，不保存到磁盘，关闭标签页后自动清除。</small>
+            </label>
+            <label class="field">
+              <span>自动探测周期</span>
+              <select id="intervalInput">
+                <option value="5">每 5 分钟</option>
+                <option value="10">每 10 分钟</option>
+                <option value="15">每 15 分钟</option>
+                <option value="30">每 30 分钟</option>
+                <option value="60">每 60 分钟</option>
+                <option value="120">每 2 小时</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>并发探测数</span>
+              <select id="concurrencyInput">
+                <option value="3">3（省资源）</option>
+                <option value="6">6（推荐）</option>
+                <option value="10">10（较快）</option>
+              </select>
+            </label>
+          </section>
+
+          <div class="privacy-note">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+            <p>代理凭据只保存在 Hub 的本地配置中，不会下发给电视盒子或手机。播放时由 Hub 同源中继，不开放任意 URL 代理。</p>
+          </div>
+          <p class="form-error is-hidden" id="settingsError" role="alert"></p>
+        </div>
+
+        <footer class="modal__foot">
+          <button class="button button--ghost" id="settingsCancel" type="button">取消</button>
+          <button class="button button--primary" id="settingsSave" type="submit">
+            <span class="button__spinner spinner is-hidden" aria-hidden="true"></span>
+            <span>保存并刷新</span>
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="modal modal--install" id="installDialog" aria-labelledby="installTitle">
+      <div class="modal__form">
+        <header class="modal__head">
+          <div>
+            <p class="eyebrow">跨端安装</p>
+            <h2 id="installTitle">添加到主屏幕</h2>
+          </div>
+          <button class="icon-button" id="installClose" type="button" aria-label="关闭安装说明">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+          </button>
+        </header>
+        <div class="modal__body install-grid">
+          <article>
+            <span class="install-step">01</span>
+            <h3>iPhone / iPad</h3>
+            <p>用 Safari 打开本页的 HTTPS 地址，点击底部“分享”，选择“添加到主屏幕”。</p>
+            <ul>
+              <li>使用 Safari 原生 HLS 播放，兼容性更稳。</li>
+              <li>局域网 HTTP 可浏览，但正式 PWA 需要可信 HTTPS。</li>
+            </ul>
+          </article>
+          <article>
+            <span class="install-step">02</span>
+            <h3>Android 机顶盒</h3>
+            <p>安装 HanTV 韩视 APK，首次启动填写本页的 Hub 地址，之后遥控器即可操作。</p>
+            <ul>
+              <li>方向键移动焦点，确认键进入频道，返回键退出播放。</li>
+              <li>如果盒子没有 APK，先用电视浏览器打开本页地址。</li>
+            </ul>
+          </article>
+          <article>
+            <span class="install-step">03</span>
+            <h3>源更新与代理</h3>
+            <p>只在常开电脑、NAS 或小型主机上配置一次代理，所有屏端共用整理后的频道与状态。</p>
+            <ul>
+              <li>源站异常时保留上一版可用频道。</li>
+              <li>播放由 Hub 中继，避免盒子上的 CORS 与混合内容问题。</li>
+            </ul>
+          </article>
+        </div>
+        <footer class="modal__foot">
+          <span class="install-url" id="installUrl">当前 Hub 地址</span>
+          <button class="button button--primary" id="installDone" type="button">知道了</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <div class="toast-stack" id="toastStack" aria-live="assertive" aria-atomic="false"></div>
+    <noscript><div class="noscript">HanTV 韩视需要启用 JavaScript 才能展示频道与播放器。</div></noscript>
+
+    <script src="/vendor/hls.min.js" defer></script>
+    <script src="/vendor/mpegts.min.js" defer></script>
+    <script src="/identity-utils.js" defer></script>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
