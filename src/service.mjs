@@ -14,7 +14,7 @@ import {
   findCandidate,
   recalculateCatalog,
 } from "./catalog.mjs";
-import { fetchBuffer } from "./http.mjs";
+import { clearHttpAgentCache, fetchBuffer } from "./http.mjs";
 import { dedupeEntries, parseM3u } from "./m3u.mjs";
 import { probeCandidate, probeMany } from "./probe.mjs";
 import { loadRelaySecret, RelayManager, RelaySigner } from "./relay.mjs";
@@ -246,9 +246,13 @@ export class IptvService extends EventEmitter {
   }
 
   async updateSettings(patch) {
+    const previousProxy = this.config?.fetch?.proxyUrl || "";
     const next = applySettingsPatch(this.config, patch);
     await saveConfig(next, this.dataDir);
     this.config = next;
+    if ((next.fetch?.proxyUrl || "") !== previousProxy) {
+      clearHttpAgentCache();
+    }
     const active = this.refreshPromise || this.probePromise;
     if (active) {
       active.then(() => {
@@ -625,6 +629,9 @@ export class IptvService extends EventEmitter {
       });
     }
     this.catalog = nextCatalog;
+    this.relay?.pruneCookies(
+      (nextCatalog.channels || []).flatMap((channel) => (channel.candidates || []).map((item) => item.id)),
+    );
     await this.persistCatalog();
     this.broadcast("catalog", this.getPublicCatalog());
 

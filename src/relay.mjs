@@ -123,8 +123,9 @@ export class RelaySigner {
 }
 
 class RelayCookies {
-  constructor() {
+  constructor(maxEntries = 32) {
     this.values = new Map();
+    this.maxEntries = maxEntries;
   }
 
   absorb(setCookie) {
@@ -133,7 +134,12 @@ class RelayCookies {
       const pair = String(raw).split(";")[0];
       const separator = pair.indexOf("=");
       if (separator > 0) {
-        this.values.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+        const name = pair.slice(0, separator).trim();
+        const value = pair.slice(separator + 1).trim();
+        if (!this.values.has(name) && this.values.size >= this.maxEntries) {
+          this.values.delete(this.values.keys().next().value);
+        }
+        this.values.set(name, value);
       }
     }
   }
@@ -150,6 +156,15 @@ export class RelayManager {
     this.getCatalog = getCatalog;
     this.signer = signer;
     this.cookies = new Map();
+  }
+
+  pruneCookies(validCandidateIds) {
+    const valid = validCandidateIds instanceof Set ? validCandidateIds : new Set(validCandidateIds || []);
+    for (const candidateId of this.cookies.keys()) {
+      if (!valid.has(candidateId)) {
+        this.cookies.delete(candidateId);
+      }
+    }
   }
 
   cookieStore(candidateId) {

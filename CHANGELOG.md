@@ -2,6 +2,34 @@
 
 本项目从 `0.1.0` 开始记录重要功能、架构与已知边界变更。
 
+## [0.5.6] - 2026-12-22
+
+### 安全隔离与公开构建审计
+
+- 公开构建脚本 `scripts/build-sync.mjs` 不再把本机播放列表 `sources` URL 或私有策略写入 `TV.html`、`TV-Sync.html`、`app-public.html` 和公开站 `index.html`，统一保留 `/*SOURCES*/[]` 与 `/*POLICY*/{}` 空占位，只由 `scripts/build-private.mjs` 注入本机私用构建。
+- `scripts/public-audit.mjs` 新增公开 HTML 构建产物扫描（`npm run audit:artifacts`），已接入 CI 与 `scripts/publish-github.mjs` 发布门禁，拦截内嵌源 URL、私有策略、凭据与不安全频道表。
+- Cloudflare Worker（`sync/worker.mjs`）与本地 Hub（`src/server.mjs`）鉴权改用恒定时间比较；本地 Hub 改为动态读取 `package.json` 版本号，并补充 HTTP 代理池上限、代理变更清池及 Relay Cookie 过期裁剪与数量上限。
+- 公开脱敏频道底表改输出至忽略目录 `work/public-channels.json`，私用完整底表改输出至 `work/local-channels.json`，不再把底表副本留在 Android `assets/channels.json`。
+
+### Android 原生稳定性与 ABI 分包
+
+- `LivePlayer` 修复 `stop` 误触发释放播放器导致的 Media3 复用失效；`auto` 播放模式不再强制按 HLS 解析，允许原生嗅探非标准路径；定位坐标相同跳过冗余布局；支持网络切换主动清理连接池。
+- `ProxyProfile` 接管 `mode` 与 `listeners`，并将 `listen:` 清理限制在 `dns:` 段内，避免误伤节点配置；`ProxyCore` 修复代理运行态刷新订阅时的自锁问题，改用下载成功后再持久化订阅，并修复端口不可用时回滚异常与状态推送监听；`IkuuuActivity` 支持解析 `clash://`/`clashmeta://`/`mihomo://` 订阅深链，并改为仅清理访问过的站点 Cookie。
+- `StreamProbe` 采样上限提升至 128 KB、消除分块重复拷贝，截断清单自动丢弃不完整尾行，并补充 ID3/ADTS 与 188 字节滑窗 TS 嗅探。
+- `LocalActivity` 适配非 255 最大亮度机型、增加返回键 800 ms 看门狗、改为同步桥接 `liveHtmlState` 消除退后台异步竞态，并接入代理状态推送事件与连接池清理。
+- `android/app/build.gradle` 启用 ABI 分包（`arm64-v8a`、`armeabi-v7a` 与 `universalApk`），并排除模拟器 `x86`/`x86_64` 原生库，单架构 ARM64 本地包体积由 37.9 MB 降至 23.3 MB。
+
+### 前端模块化与交互性能
+
+- 拆解单文件 `sync/watch.js` 为 `sync/watch/01-i18n.js` 至 `07-controls.js` 七个职责模块，经 `scripts/watch-bundle.mjs` 拼装并加入行为级单测。
+- 修复 `sync/playback.mjs` 码率正则误匹配 `AVERAGE-BANDWIDTH`；修复私人构建新版内置底表无法覆盖旧本地缓存（`seed.created > cached.created`）与 `apply()` 丢弃 `urlRules` 问题。
+- 全屏视频贴合改用 `requestAnimationFrame` + 脏检查并移除全局捕获 `scroll` 与 DOM 监听；APK 代理状态改用原生事件推送移除 1.2 秒轮询；播放期间后台探活降并发至 2 并为起播让路；搜索增加 120 ms 防抖并合并键盘事件监听；同分辨率多码率轨道补充码率区分文案。
+
+### 验证
+
+- `npm test` 64 项通过（含新增前端行为单测与公开构建产物审计正反向用例）；Android JUnit 4 核心单测 5 项通过。
+- 公开构建产物审计、独立导出审计、演示构建以及 `arm64-v8a` / 通用双包 APK 构建与 `apksigner` 校验通过；实体盒子、手机与真实节点仍待真机验收。
+
 ## [0.5.5] - 2026-12-20
 
 ### 公开与私有双库管理

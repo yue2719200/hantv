@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
+import {readWatchSource} from "../scripts/watch-bundle.mjs";
 
 const read = file => readFile(file, "utf8");
 
-test("0.5.5 版本与发布缓存保持一致", async () => {
+test("0.5.6 版本与发布缓存保持一致", async () => {
   const [pkg, lock, server, gradle] = await Promise.all([
     read("package.json"),
     read("package-lock.json"),
     read("src/server.mjs"),
     read("android/app/build.gradle"),
   ]);
-  assert.equal(JSON.parse(pkg).version, "0.5.5");
-  assert.equal(JSON.parse(lock).version, "0.5.5");
-  assert.match(server, /PACKAGE_VERSION = "0\.5\.5"/);
-  assert.match(gradle, /versionCode 17/);
-  assert.match(gradle, /versionName "0\.5\.5"/);
+  assert.equal(JSON.parse(pkg).version, "0.5.6");
+  assert.equal(JSON.parse(lock).version, "0.5.6");
+  assert.match(server, /package\.json/);
+  assert.match(gradle, /versionCode 18/);
+  assert.match(gradle, /versionName "0\.5\.6"/);
 });
 
 test("通用页面与私人构建使用显式且可失败的注入点", async () => {
@@ -43,7 +44,7 @@ test("同步页、PWA 与 Android WebView 壳覆盖播放、筛选和遥控操�
     read("sync/site-manifest.webmanifest"),
     read("sync/site-sw.js"),
     read("android/app/src/main/java/com/yuauxuan/tv/LocalActivity.java"),
-    read("sync/watch.js"),
+    readWatchSource(),
   ]);
   assert.match(page, /复制配对链接/);
   assert.match(page, /更新并上传/);
@@ -65,23 +66,25 @@ test("同步页、PWA 与 Android WebView 壳覆盖播放、筛选和遥控操�
 });
 
 test("公开 APK 使用脱敏底表，私人本地 APK 使用完整线路底表", async () => {
-  const [buildSync, privateBuild, gradle] = await Promise.all([
+  const [buildSync, privateBuild, gradle, watch] = await Promise.all([
     read("scripts/build-sync.mjs"),
     read("scripts/build-private.mjs"),
     read("android/app/build.gradle"),
+    readWatchSource(),
   ]);
   assert.match(buildSync, /snapshot\(lists, 0, true, snapshotOptions\)/);
   assert.match(buildSync, /loadSourcePolicy/);
-  assert.match(buildSync, /android\/app\/src\/main\/assets\/channels\.json/);
+  assert.match(buildSync, /work\/public-channels\.json/);
   assert.match(buildSync, /android\/app\/src\/main\/assets\/app-public\.html/);
-  assert.match(privateBuild, /const local = snapshot\(lists, 0, false,/);
+  assert.match(buildSync, /const sources = \/\*SOURCES\*\/\[\];/);
+  assert.match(privateBuild, /const local = snapshot\(lists, 0, false, privatePolicy\)/);
   assert.match(privateBuild, /created: Date\.now\(\)/);
-  assert.match(privateBuild, /android\/app\/src\/local\/assets\/channels\.json/);
+  assert.match(privateBuild, /const seed = " \+ jsValue\(localSeed\)/);
+  assert.match(privateBuild, /work\/local-channels\.json/);
   assert.match(privateBuild, /android\/app\/src\/local\/assets\/app-local\.html/);
   assert.match(gradle, /local \{\s*initWith debug\s*versionNameSuffix "-local"/);
   assert.match(gradle, /ENTRY_ASSET/);
   assert.match(gradle, /app-public\.html/);
   assert.match(gradle, /app-local\.html/);
-  const store = await read("android/app/src/main/java/com/yuauxuan/tv/ChannelStore.java");
-  assert.match(store, /cached\.created > bundled\.created \? cached : bundled/);
+  assert.match(watch, /seedCreated > cachedCreated/);
 });

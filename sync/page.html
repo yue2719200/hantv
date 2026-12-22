@@ -310,18 +310,22 @@ async function update(upload) {
   field("send").disabled = field("save").disabled = field("clear").disabled = true;
   setState("busy", "正在更新", "正在读取韩国频道列表…");
   try {
+    if (!Array.isArray(sources) || !sources.length) {
+      throw Error("当前公开页未内置播放列表源，请使用私人同步页或本地配置构建");
+    }
     const lists = await Promise.all(sources.map(async (url, index) => {
       try {
         const result = await fetch(url, {cache:"no-store", signal:AbortSignal.timeout(30000)});
         if (!result.ok) throw Error("列表下载失败 " + result.status);
         return result.text();
       } catch (error) {
-        if (index === 2) return "";
+        if (index >= 2) return "";
         throw error;
       }
     }));
     tell("正在合并、去重并优选线路…");
-    const data = snapshot(lists);
+    const activePolicy = typeof sourcePolicy === "object" && sourcePolicy ? sourcePolicy : {};
+    const data = snapshot(lists, Date.now(), false, activePolicy);
     const previousCount = Number(saved.count) || Number(meta.count) || 0;
     if (data.channels.length < 30 || data.channels.length < previousCount * 0.65) throw Error("频道数异常减少，已停止更新");
     const at = Date.now();

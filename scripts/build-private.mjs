@@ -28,33 +28,40 @@ const sourcePolicy = await loadSourcePolicy();
 if (!sources.length) throw new Error("未找到本地播放列表源；请先配置 data/source-presets.json 或 data/config.json");
 const lists = await Promise.all(sources.map(source =>
   readFile("data/sources/" + source.id + ".m3u", "utf8")));
-const local = snapshot(lists, 0, false, {
+const privatePolicy = {
   ...sourcePolicy,
   sourceIds: sources.map(source => source.id),
-});
+};
+const local = snapshot(lists, 0, false, privatePolicy);
 const localSeed = {...local, created: Date.now()};
+const sourceUrls = sources.map(source => source.url);
 if (local.channels.length < 30) throw new Error("本地频道表数量异常，已停止私人构建");
 
 let home = await readFile("outputs/TV.html", "utf8");
+home = replaceOnce(home, "/*SOURCES*/[]", jsValue(sourceUrls), "私人源列表");
+home = replaceOnce(home, "/*POLICY*/{}", jsValue(privatePolicy), "私人源策略");
 home = replaceOnce(home, "/*RUNTIME*/{}", jsValue({owner}), "私人运行时配置");
 const seedStart = home.indexOf("const seed = ");
 const seedEnd = seedStart < 0 ? -1 : home.indexOf("\n", seedStart);
 if (seedStart < 0 || seedEnd < 0 || !home.slice(seedStart, seedEnd).endsWith(";")) {
   throw new Error("私人构建标记缺失：内置频道表");
 }
-home = home.slice(0, seedStart) + "const seed = " + jsValue(local) + ";" + home.slice(seedEnd);
+home = home.slice(0, seedStart) + "const seed = " + jsValue(localSeed) + ";" + home.slice(seedEnd);
 if (!home.includes('id="showKey"') && !home.includes('configureOwner()')) {
   throw new Error("播放器未启用私人模式入口");
 }
 await writeFile("outputs/TV-Home.html", home);
 await mkdir("android/app/src/local/assets", {recursive:true});
 await writeFile("android/app/src/local/assets/app-local.html", home);
+await mkdir("work", {recursive:true});
 await writeFile(
-  "android/app/src/local/assets/channels.json",
+  "work/local-channels.json",
   JSON.stringify(localSeed),
 );
 
 let privateSync = await readFile("outputs/TV-Sync.html", "utf8");
+privateSync = replaceOnce(privateSync, "/*SOURCES*/[]", jsValue(sourceUrls), "私人同步页源列表");
+privateSync = replaceOnce(privateSync, "/*POLICY*/{}", jsValue(privatePolicy), "私人同步页策略");
 privateSync = replaceOnce(privateSync, "/*PRIVATE_CONFIG*/null", jsValue(owner), "私人同步配置");
 await writeFile("outputs/TV-Private-Sync.html", privateSync);
 

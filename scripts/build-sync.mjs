@@ -1,6 +1,7 @@
 import {readFile, writeFile, mkdir, copyFile} from "node:fs/promises";
 import {snapshot} from "../sync/snapshot.mjs";
 import {loadBuildSources, loadSourcePolicy} from "./local-sources.mjs";
+import {readWatchSource} from "./watch-bundle.mjs";
 
 const read = file => readFile(file, "utf8");
 const replaceOnce = (source, marker, value, label) => {
@@ -40,8 +41,8 @@ const modules = await Promise.all(
   ["src/m3u.mjs", "src/ranking.mjs", "sync/snapshot.mjs", "sync/playback.mjs"].map(read),
 );
 const code = modules.join("\n").replace(/^import .*;$/gm, "").replace(/^export /gm, "");
-const bundle = "const shortHash = value => value; const sources = " +
-  JSON.stringify(buildSources.map(source => source.url)) + ";\n" + code;
+// Public artifacts never embed local playlist URLs or private source policies.
+const bundle = "const shortHash = value => value; const sources = /*SOURCES*/[]; const sourcePolicy = /*POLICY*/{};\n" + code;
 
 const syncPage = replaceOnce(await read("sync/page.html"), "/*BUNDLE*/", bundle, "同步页 bundle");
 await mkdir("outputs", {recursive:true});
@@ -54,19 +55,24 @@ if (demoMode) {
   const lists = await Promise.all(buildSources.map(source => read("data/sources/" + source.id + ".m3u")));
   const data = snapshot(lists, 0, true, snapshotOptions);
   seed = JSON.stringify(data);
+  await mkdir("work", {recursive:true});
+  await writeFile("work/public-channels.json", seed);
   console.log(data.channels.length, data.channels.slice(0, 12).map(item => item.displayName));
 } else {
   try {
-    seed = await read("android/app/src/main/assets/channels.json");
+    seed = await read("work/public-channels.json");
   } catch {
-    throw new Error("缺少内置频道表；本地构建请使用 --seed，演示或 CI 请使用 --demo");
+    try {
+      seed = await read("public-data/channels.json");
+    } catch {
+      throw new Error("缺少内置频道表；本地构建请使用 --seed，演示或 CI 请使用 --demo");
+    }
   }
 }
 await mkdir("android/app/src/main/assets", {recursive:true});
-await writeFile("android/app/src/main/assets/channels.json", seed);
 
 const library = await read("public/vendor/hls.min.js");
-const watch = await read("sync/watch.js");
+const watch = await readWatchSource();
 let page = await read("sync/watch.html");
 page = replaceOnce(page, "/*HLS*/", library.replace(/<\/script/gi, "<\\/script") + "\n", "hls.js");
 page = replaceOnce(page, "/*BUNDLE*/", bundle, "播放器 bundle");

@@ -45,11 +45,17 @@ final class ProxyCore {
     private static final int MAX_PROFILE_BYTES = 4 * 1024 * 1024;
     private static volatile ProxyCore instance;
 
+    interface StateListener {
+        void onStateChanged(String stateJson, boolean proxyChanged);
+    }
+
     private final Context app;
     private final SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Executor mainExecutor = command -> main.post(command);
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.CopyOnWriteArrayList<StateListener> listeners =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
     private final File homeDir;
     private final File profileFile;
     private final File configFile;
@@ -92,13 +98,42 @@ final class ProxyCore {
         configured = profileFile.isFile() && !storedUrl().isEmpty();
         if (!configured) {
             phase = "unconfigured";
+            notifyListeners(false);
         } else if (!enabled) {
             phase = "disabled";
+            notifyListeners(false);
         } else if (!supported) {
             phase = "unsupported";
+            notifyListeners(false);
         } else {
             startCurrent(false);
         }
+    }
+
+    void addListener(StateListener listener) {
+        if (listener == null) return;
+        listeners.addIfAbsent(listener);
+    }
+
+    void removeListener(StateListener listener) {
+        if (listener == null) return;
+        listeners.remove(listener);
+    }
+
+    private void notifyListeners(boolean proxyChanged) {
+        String snapshot = stateJson();
+        for (StateListener listener : listeners) {
+            try {
+                listener.onStateChanged(snapshot, proxyChanged);
+            } catch (Exception ignored) {
+                // Listener exceptions must not disrupt proxy transitions.
+            }
+        }
+    }
+
+    static int[] downloadPorts(boolean running, int currentPort) {
+        if (running && currentPort > 0) return new int[]{currentPort, 0};
+        return new int[]{0};
     }
 
     void onActivityResume() {
@@ -132,7 +167,7 @@ final class ProxyCore {
             if (!listening && coreRunning && port > 0) {
                 coreRunning = false;
                 clearWebViewProxyBlocking();
-                fail("core_stopped");
+                fail("core_stopped", true);
             }
         });
     }
@@ -143,6 +178,7 @@ final class ProxyCore {
             clearWebViewProxyBlocking();
             stopCore();
             if (enabled && configured) phase = "paused";
+            notifyListeners(true);
         });
     }
 
@@ -178,11 +214,10 @@ final class ProxyCore {
             fail("not_configured");
             return;
         }
-        enabled = true;
-        prefs.edit().putBoolean(KEY_ENABLED, true).putString(KEY_URL, url).apply();
         phase = "updating";
         error = "";
-        worker.execute(() -> downloadThenApply(url, true));
+        notifyListeners(false);
+        worker.execute(() -> downloadThenApply(url, true, !candidate.isEmpty()));
     }
 
     void refreshSubscription() {
@@ -193,7 +228,8 @@ final class ProxyCore {
         }
         phase = enabled ? "updating" : "idle";
         error = "";
-        worker.execute(() -> downloadThenApply(url, enabled));
+        notifyListeners(false);
+        worker.execute(() -> downloadThenApply(url, enabled, false));
     }
 
     void disable() {
@@ -201,9 +237,11 @@ final class ProxyCore {
         prefs.edit().putBoolean(KEY_ENABLED, false).apply();
         phase = "disabled";
         error = "";
+        notifyListeners(true);
         worker.execute(() -> {
             clearWebViewProxyBlocking();
             stopCore();
+            notifyListeners(true);
         });
     }
 
@@ -214,11 +252,13 @@ final class ProxyCore {
         prefs.edit().clear().apply();
         phase = "unconfigured";
         error = "";
+        notifyListeners(true);
         worker.execute(() -> {
             clearWebViewProxyBlocking();
             stopCore();
             profileFile.delete();
             configFile.delete();
+            notifyListeners(true);
         });
     }
 
@@ -228,14 +268,20 @@ final class ProxyCore {
     }
 
     private void fail(String code) {
-        error = code;
-        phase = "error";
+        fail(code, false);
     }
 
-    private void downloadThenApply(String url, boolean shouldRun) {
+    private void fail(String code, boolean proxyChanged) {
+        error = code;
+        phase = "error";
+        notifyListeners(proxyChanged);
+    }
+
+    private void downloadThenApply(String url, boolean shouldRun, boolean persistUrl) {
         lastAttempt = System.currentTimeMillis();
         if (!supported) {
             phase = "unsupported";
+            notifyListeners(false);
             return;
         }
         try {
@@ -246,12 +292,15 @@ final class ProxyCore {
                 writePrivate(profileFile, raw);
                 configured = true;
                 updatedAt = System.currentTimeMillis();
-                prefs.edit().putLong(KEY_UPDATED, updatedAt).apply();
+                SharedPreferences.Editor editor = prefs.edit().putLong(KEY_UPDATED, updatedAt);
+                if (persistUrl) editor.putString(KEY_URL, url);
+                editor.apply();
                 phase = "disabled";
                 error = "";
+                notifyListeners(false);
                 return;
             }
-            applyCandidate(raw, true);
+            applyCandidate(raw, true, persistUrl ? url : null);
         } catch (ProfileException profileError) {
             fail(profileError.code);
         } catch (IllegalArgumentException profileError) {
@@ -271,25 +320,20 @@ final class ProxyCore {
 
     private String download(String url) throws Exception {
         String first = null;
+        int[] attempts = downloadPorts(coreRunning, port);
         for (String userAgent : new String[]{
                 "clash-verge/v1.7.7", "ClashforWindows/0.20.39", "ClashMetaForAndroid/2.10.0.Meta"
         }) {
-            String body;
-            try {
-                body = readSubscription(url, userAgent, coreRunning ? port : 0);
-            } catch (Exception directError) {
-                if (coreRunning && port > 0) {
-                    try {
-                        body = readSubscription(url, userAgent, port);
-                    } catch (Exception proxyError) {
-                        first = directError.getMessage();
-                        continue;
-                    }
-                } else {
-                    first = directError.getMessage();
-                    continue;
+            String body = null;
+            for (int localProxyPort : attempts) {
+                try {
+                    body = readSubscription(url, userAgent, localProxyPort);
+                    break;
+                } catch (Exception error) {
+                    if (first == null) first = error.getMessage();
                 }
             }
+            if (body == null) continue;
             if (ProxyProfile.looksLikeMihomo(body)) return body;
             first = "format";
         }
@@ -344,8 +388,10 @@ final class ProxyCore {
         throw new IllegalStateException("redirect");
     }
 
-    private void applyCandidate(String raw, boolean persist) {
+    private void applyCandidate(String raw, boolean persist, String persistUrl) {
+        String oldProfile = readPrivate(profileFile);
         String oldConfig = readPrivate(configFile);
+        int previousPort = port;
         int candidatePort = port == 0 ? freePort() : port;
         String prepared;
         try {
@@ -356,6 +402,7 @@ final class ProxyCore {
         }
         phase = "connecting";
         error = "";
+        notifyListeners(false);
         try {
             writePrivate(configFile, prepared);
             setupCore(candidatePort);
@@ -366,29 +413,43 @@ final class ProxyCore {
                 writePrivate(profileFile, raw);
                 configured = true;
                 updatedAt = System.currentTimeMillis();
-                prefs.edit().putLong(KEY_UPDATED, updatedAt).putBoolean(KEY_ENABLED, true).apply();
+                SharedPreferences.Editor editor = prefs.edit()
+                        .putLong(KEY_UPDATED, updatedAt)
+                        .putBoolean(KEY_ENABLED, true);
+                if (persistUrl != null && !persistUrl.isEmpty()) editor.putString(KEY_URL, persistUrl);
+                editor.apply();
             }
             enabled = true;
             phase = "connected";
+            notifyListeners(true);
         } catch (Exception failure) {
+            String failureCode = failure instanceof ProfileException ? ((ProfileException) failure).code : "core";
             if (coreRunning) stopCore();
             coreRunning = false;
             clearWebViewProxyBlocking();
-            if (oldConfig != null && configured) {
+            if (configured && (oldConfig != null || oldProfile != null)) {
                 try {
-                    writePrivate(configFile, oldConfig);
-                    setupCore(port);
-                    coreRunning = true;
-                    setWebViewProxyBlocking(port);
-                    fail(failure instanceof ProfileException
-                            ? ((ProfileException) failure).code : "core");
-                    return;
+                    int rollbackPort = previousPort > 0 ? previousPort : freePort();
+                    String rollbackConfig = (previousPort > 0 && oldConfig != null)
+                            ? oldConfig
+                            : (oldProfile != null ? ProxyProfile.sanitize(oldProfile, rollbackPort) : null);
+                    if (rollbackConfig != null) {
+                        writePrivate(configFile, rollbackConfig);
+                        setupCore(rollbackPort);
+                        port = rollbackPort;
+                        coreRunning = true;
+                        setWebViewProxyBlocking(rollbackPort);
+                        error = failureCode;
+                        phase = "connected";
+                        notifyListeners(true);
+                        return;
+                    }
                 } catch (Exception ignored) {
                     // Keep direct playback available even if the old profile also fails.
                 }
             }
             port = 0;
-            fail(failure instanceof ProfileException ? ((ProfileException) failure).code : "core");
+            fail(failureCode, true);
         }
     }
 
@@ -396,15 +457,16 @@ final class ProxyCore {
         phase = refresh ? "updating" : "connecting";
         error = "";
         lastAttempt = System.currentTimeMillis();
+        notifyListeners(false);
         worker.execute(() -> {
             if (refresh) {
-                downloadThenApply(storedUrl(), true);
+                downloadThenApply(storedUrl(), true, false);
                 return;
             }
             try {
                 String raw = readPrivate(profileFile);
                 if (raw == null) throw new ProfileException("not_configured");
-                applyCandidate(raw, false);
+                applyCandidate(raw, false, null);
             } catch (ProfileException profileError) {
                 fail(profileError.code);
             } catch (Exception exception) {

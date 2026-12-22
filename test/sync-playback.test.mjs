@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import {readWatchSource} from "../scripts/watch-bundle.mjs";
 import {
   bestPlaylistUri,
   isLegacyPlaybackReason,
@@ -62,11 +63,19 @@ test("playback errors keep upstream status separate from format errors", async (
   assert.notEqual(nativePlaybackErrorText(4), "格式不支持");
 });
 
+test("bestPlaylistUri parses comma-prefixed BANDWIDTH attributes without RESOLUTION", () => {
+  const master =
+    "#EXTM3U\n" +
+    "#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=900000\nhttps://example.test/low.m3u8\n" +
+    "#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=3200000\nhttps://example.test/high.m3u8\n";
+  assert.equal(bestPlaylistUri(master), "https://example.test/high.m3u8");
+});
+
 test("unknown playback health is discarded instead of preserving a false format error", async () => {
   assert.equal(isLegacyPlaybackReason("格式不支持"), true);
   assert.equal(isLegacyPlaybackReason("HTTP 404"), false);
   const [watch, playback] = await Promise.all([
-    readFile("sync/watch.js", "utf8"),
+    readWatchSource(),
     readFile("sync/playback.mjs", "utf8"),
   ]);
   assert.match(watch, /isLegacyPlaybackReason\(record\.reason\)\) continue/);
@@ -74,7 +83,7 @@ test("unknown playback health is discarded instead of preserving a false format 
 });
 
 test("Hls.js is preferred over browser native HLS and reports structured errors", async () => {
-  const watch = await readFile("sync/watch.js", "utf8");
+  const watch = await readWatchSource();
   const hlsIndex = watch.indexOf("if (window.Hls && Hls.isSupported())");
   const nativeIndex = watch.indexOf("} else if (nativeHls)");
   assert.ok(hlsIndex >= 0 && nativeIndex > hlsIndex);

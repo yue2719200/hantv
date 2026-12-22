@@ -29,6 +29,7 @@ public class IkuuuActivity extends Activity {
     static final String EXTRA_SUBSCRIPTION = "subscription";
     private static final String LOGIN_URL = "https://ikuuu.org/auth/login";
     private WebView webView;
+    private final java.util.Set<String> visitedOrigins = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -88,6 +89,7 @@ public class IkuuuActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                rememberOrigin(url);
                 view.evaluateJavascript(captureScript(), null);
             }
         });
@@ -95,48 +97,42 @@ public class IkuuuActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
         webView.requestFocus();
+        rememberOrigin(LOGIN_URL);
         webView.loadUrl(LOGIN_URL);
+    }
+
+    private void rememberOrigin(String url) {
+        if (url == null) return;
+        try {
+            Uri uri = Uri.parse(url);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) && host != null && !host.isEmpty()) {
+                visitedOrigins.add(scheme.toLowerCase(Locale.ROOT) + "://" + host.toLowerCase(Locale.ROOT));
+            }
+        } catch (Exception ignored) {
+            // Ignore malformed URLs while tracking login origins.
+        }
     }
 
     private boolean handleUri(Uri uri, boolean fromNavigation) {
         if (uri == null) return true;
-        String scheme = uri.getScheme();
-        if (!"https".equalsIgnoreCase(scheme)) {
-            Toast.makeText(this, "仅允许从 HTTPS 页面获取订阅", Toast.LENGTH_SHORT).show();
-            return true;
-        }
         String candidate = extractSubscription(uri.toString());
         if (candidate != null) {
             returnSubscription(candidate);
             return true;
         }
+        String scheme = uri.getScheme();
+        if (!"https".equalsIgnoreCase(scheme)) {
+            Toast.makeText(this, "仅允许从 HTTPS 页面获取订阅", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        rememberOrigin(uri.toString());
         return false;
     }
 
-    private static String extractSubscription(String value) {
-        if (value == null) return null;
-        try {
-            Uri uri = Uri.parse(value);
-            String scheme = uri.getScheme();
-            if ("clash".equalsIgnoreCase(scheme)
-                    || "clashmeta".equalsIgnoreCase(scheme)
-                    || "mihomo".equalsIgnoreCase(scheme)) {
-                String inner = uri.getQueryParameter("url");
-                if (inner != null) return extractSubscription(inner);
-            }
-            if (!"https".equalsIgnoreCase(scheme)) return null;
-            String host = uri.getHost();
-            if (host == null) return null;
-            String lowerHost = host.toLowerCase(Locale.ROOT);
-            if (!lowerHost.startsWith("ikuuu.") && !lowerHost.contains(".ikuuu.")) return null;
-            String lower = value.toLowerCase(Locale.ROOT);
-            if (!(lower.contains("subscribe") || lower.contains("token=")
-                    || lower.contains("/sub/") || lower.contains("clash")
-                    || lower.contains("mihomo"))) return null;
-            return value;
-        } catch (Exception ignored) {
-            return null;
-        }
+    static String extractSubscription(String value) {
+        return ProxyProfile.extractIkuuuSubscription(value);
     }
 
     private void returnSubscription(String value) {
@@ -198,6 +194,24 @@ public class IkuuuActivity extends Activity {
         finish();
     }
 
+    private void clearVisitedCookies() {
+        CookieManager manager = CookieManager.getInstance();
+        synchronized (visitedOrigins) {
+            for (String origin : visitedOrigins) {
+                String existing = manager.getCookie(origin);
+                if (existing == null || existing.isEmpty()) continue;
+                for (String pair : existing.split(";")) {
+                    int eq = pair.indexOf('=');
+                    String name = (eq > 0 ? pair.substring(0, eq) : pair).trim();
+                    if (name.isEmpty()) continue;
+                    manager.setCookie(origin, name + "=; Max-Age=0; Path=/; Secure");
+                    manager.setCookie(origin, name + "=; Max-Age=0; Path=/");
+                }
+            }
+        }
+        manager.flush();
+    }
+
     @Override
     protected void onDestroy() {
         if (webView != null) {
@@ -207,8 +221,7 @@ public class IkuuuActivity extends Activity {
             webView.destroy();
             webView = null;
         }
-        CookieManager.getInstance().removeAllCookies(null);
-        CookieManager.getInstance().flush();
+        clearVisitedCookies();
         super.onDestroy();
     }
 }

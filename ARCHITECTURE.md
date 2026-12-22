@@ -1,5 +1,11 @@
 # 架构设计
 
+## 0.5.6 公开产物隔离、前端模块化与 ABI 分包
+
+- 公开构建与私用构建彻底解耦：`scripts/build-sync.mjs` 输出的 `TV.html`、`TV-Sync.html`、`app-public.html` 和 `work/site/index.html` 固定保持 `const sources = /*SOURCES*/[]; const sourcePolicy = /*POLICY*/{};`，仅包含脱敏频道底表；`scripts/public-audit.mjs --artifacts` 在 CI 和公开同步前强制校验全部公开 HTML 构建产物，防止本机播放列表 URL 或私有策略进入公开分发面。
+- 播放端脚本由单文件拆分为 `sync/watch/01-i18n.js` 至 `07-controls.js` 七个按职责划分的源码片段，由 `scripts/watch-bundle.mjs` 统一拼接注入构建模板，测试可直接按模块拼装并验证真实浏览器状态机行为。
+- Android 侧在保持单 Media3 实例复用的基础上，打通 `ProxyCore.StateListener -> LocalActivity -> window.onProxyState` 事件推送并联动清理 OkHttp 连接池；`android/app/build.gradle` 启用 `arm64-v8a` / `armeabi-v7a` / `universalApk` 分包并排除 `x86`/`x86_64` 原生库，同时纳入 `android/app/src/test` JUnit 4 单元测试覆盖核心逻辑。
+
 ## 0.5.5 公开与私有仓库分离
 
 - 公开仓库 `hantv` 保存通用源码、CI、`public-data/channels.json` 与 `public-data/public-site.json`。频道表由公开脱敏构建生成，经专门审计确认无查询参数、凭据、内网主机与 `urlRules`；公开站登记只包含 URL、可见范围和用途字段，不包含 KV ID。

@@ -143,7 +143,7 @@ async function prepareRepository() {
     ["data/source-policy.json", "private/source-policy.json"],
     ["data/sources", "private/sources"],
     ["wrangler.jsonc", "private/wrangler.jsonc"],
-    ["android/app/src/local/assets/channels.json", "private/channels-full.json"],
+    ["work/local-channels.json", "private/channels-full.json"],
     ["docs/private/README.md", "private/README.md"],
   ];
   for (const [from, to] of overlays) {

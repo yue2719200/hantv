@@ -44,7 +44,7 @@ final class StreamProbe {
     private static final int MAX_DEPTH = 4;
     private static final int MAX_REDIRECTS = 5;
     private static final int MEDIA_SAMPLE_BYTES = 8 * 1024;
-    private static final int PLAYLIST_SAMPLE_BYTES = 64 * 1024;
+    private static final int PLAYLIST_SAMPLE_BYTES = 128 * 1024;
     private static final Pattern BANDWIDTH = Pattern.compile("(?:^|[,:])BANDWIDTH=(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern RESOLUTION = Pattern.compile("RESOLUTION=(\\d+)x(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern KEY_METHOD = Pattern.compile("METHOD=([^,]+)", Pattern.CASE_INSENSITIVE);
@@ -108,6 +108,10 @@ final class StreamProbe {
         if (task != null) task.cancel();
     }
 
+    void evictConnections() {
+        client.connectionPool().evictAll();
+    }
+
     void close() {
         if (closed) return;
         closed = true;
@@ -158,7 +162,7 @@ final class StreamProbe {
 
         String text = sample.text();
         if (sample.isHls()) {
-            Playlist playlist = parsePlaylist(text, sample.url);
+            Playlist playlist = parsePlaylist(text, sample.url, sample.truncated);
             if (!playlist.master && playlist.uris.isEmpty()) {
                 return QuickResult.bad("清单没有可播放地址");
             }
@@ -232,10 +236,10 @@ final class StreamProbe {
                 if (!response.isSuccessful()) return Sample.failure("HTTP " + response.code());
                 ResponseBody body = response.body();
                 if (body == null) return Sample.failure("未返回内容");
-                byte[] bytes = readSample(task, body.byteStream(), deadline);
+                ReadSample readSample = readSample(task, body.byteStream(), deadline);
                 if (task.cancelled || closed) throw new Canceled();
-                if (bytes.length == 0 && System.nanoTime() >= deadline) return Sample.failure("检测超时");
-                return Sample.success(response.request().url().toString(), bytes);
+                if (readSample.bytes.length == 0 && System.nanoTime() >= deadline) return Sample.failure("检测超时");
+                return Sample.success(response.request().url().toString(), readSample.bytes, readSample.truncated);
             } catch (SocketTimeoutException timeout) {
                 if (task.cancelled || closed) throw new Canceled();
                 return Sample.failure("检测超时");
@@ -255,42 +259,62 @@ final class StreamProbe {
         return Sample.failure("跳转层级过多");
     }
 
-    private byte[] readSample(Task task, InputStream stream, long deadline) throws IOException, Canceled {
-        ByteArrayOutputStream output = new ByteArrayOutputStream(PLAYLIST_SAMPLE_BYTES);
+    private ReadSample readSample(Task task, InputStream stream, long deadline) throws IOException, Canceled {
+        ByteArrayOutputStream output = new ByteArrayOutputStream(MEDIA_SAMPLE_BYTES);
         byte[] buffer = new byte[MEDIA_SAMPLE_BYTES];
+        byte[] prefixBytes = new byte[16];
+        int prefixLength = 0;
+        boolean prefixChecked = false;
         int total = 0;
+        boolean reachedEof = false;
         while (total < PLAYLIST_SAMPLE_BYTES) {
             if (task.cancelled || closed) throw new Canceled();
             if (System.nanoTime() >= deadline) break;
             int wanted = Math.min(buffer.length, PLAYLIST_SAMPLE_BYTES - total);
             int read = stream.read(buffer, 0, wanted);
-            if (read < 0) break;
+            if (read < 0) {
+                reachedEof = true;
+                break;
+            }
             if (read == 0) continue;
+            if (prefixLength < prefixBytes.length) {
+                int copy = Math.min(prefixBytes.length - prefixLength, read);
+                System.arraycopy(buffer, 0, prefixBytes, prefixLength, copy);
+                prefixLength += copy;
+            }
             output.write(buffer, 0, read);
             total += read;
-            if (total >= 512 && !looksLikePlaylistPrefix(output.toByteArray())) break;
+            if (!prefixChecked && total >= 512) {
+                prefixChecked = true;
+                if (!looksLikePlaylistPrefix(prefixBytes, prefixLength)) break;
+            }
         }
-        return output.toByteArray();
+        return new ReadSample(output.toByteArray(), !reachedEof && total >= PLAYLIST_SAMPLE_BYTES);
     }
 
-    private static boolean looksLikePlaylistPrefix(byte[] bytes) {
-        int length = Math.min(bytes.length, 16);
-        String prefix = new String(bytes, 0, length, java.nio.charset.StandardCharsets.ISO_8859_1);
+    private static boolean looksLikePlaylistPrefix(byte[] bytes, int length) {
+        int count = Math.min(bytes.length, Math.min(length, 16));
+        String prefix = new String(bytes, 0, count, java.nio.charset.StandardCharsets.ISO_8859_1);
         if (prefix.startsWith("\u00ef\u00bb\u00bf")) prefix = prefix.substring(Math.min(3, prefix.length()));
         return prefix.trim().startsWith("#");
     }
 
-    private static Playlist parsePlaylist(String text, String baseUrl) {
+    static Playlist parsePlaylist(String text, String baseUrl) {
+        return parsePlaylist(text, baseUrl, false);
+    }
+
+    static Playlist parsePlaylist(String text, String baseUrl, boolean truncated) {
         String normalized = text.replace("\uFEFF", "").trim();
         Playlist playlist = new Playlist();
         if (!normalized.startsWith("#EXTM3U")) return playlist;
         String[] lines = normalized.split("\\r?\\n");
+        int lineCount = truncated && lines.length > 1 ? lines.length - 1 : lines.length;
         playlist.master = normalized.toUpperCase(Locale.ROOT).contains("#EXT-X-STREAM-INF");
         if (playlist.master) {
-            for (int index = 0; index < lines.length; index++) {
+            for (int index = 0; index < lineCount; index++) {
                 String line = lines[index].trim();
                 if (!line.toUpperCase(Locale.ROOT).startsWith("#EXT-X-STREAM-INF")) continue;
-                String uri = nextPlaylistUri(lines, index + 1);
+                String uri = nextPlaylistUri(lines, index + 1, lineCount);
                 HttpUrl resolved = resolveHttp(baseUrl, uri);
                 if (resolved == null) continue;
                 long bandwidth = number(BANDWIDTH, line);
@@ -300,8 +324,8 @@ final class StreamProbe {
                 playlist.links.put(resolved.toString(), score);
             }
         } else {
-            for (String raw : lines) {
-                String line = raw.trim();
+            for (int index = 0; index < lineCount; index++) {
+                String line = lines[index].trim();
                 if (line.startsWith("#EXT-X-KEY:")) {
                     Matcher method = KEY_METHOD.matcher(line);
                     if (method.find() && !"NONE".equalsIgnoreCase(method.group(1).trim())) {
@@ -317,8 +341,8 @@ final class StreamProbe {
         return playlist;
     }
 
-    private static String nextPlaylistUri(String[] lines, int from) {
-        for (int index = from; index < lines.length; index++) {
+    private static String nextPlaylistUri(String[] lines, int from, int limit) {
+        for (int index = from; index < limit; index++) {
             String line = lines[index].trim();
             if (!line.isEmpty() && !line.startsWith("#")) return line;
         }
@@ -352,7 +376,7 @@ final class StreamProbe {
         return result;
     }
 
-    private static List<String> mediaCandidates(List<String> uris) {
+    static List<String> mediaCandidates(List<String> uris) {
         List<String> result = new ArrayList<>();
         for (int index = uris.size() - 1; index >= 0 && result.size() < 2; index--) {
             result.add(uris.get(index));
@@ -360,12 +384,28 @@ final class StreamProbe {
         return result;
     }
 
-    private static boolean looksLikeMedia(byte[] bytes) {
-        if (bytes == null) return false;
-        if (bytes.length >= 3 && bytes[0] == 'F' && bytes[1] == 'L' && bytes[2] == 'V') return true;
-        if (bytes.length >= 377 && bytes[0] == 0x47 && (bytes[188] == 0x47 || bytes[376] == 0x47)) return true;
+    static boolean looksLikeMedia(byte[] bytes) {
+        if (bytes == null || bytes.length < 3) return false;
+        if (bytes[0] == 'F' && bytes[1] == 'L' && bytes[2] == 'V') return true;
+        if (bytes[0] == 'I' && bytes[1] == 'D' && bytes[2] == '3') return true;
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xF6) == 0xF0) return true;
         if (bytes.length >= 4 && bytes[0] == 0x1a && bytes[1] == 0x45 && bytes[2] == (byte)0xdf && bytes[3] == (byte)0xa3) {
             return true;
+        }
+        if (bytes.length >= 377) {
+            int maxOffset = Math.min(187, bytes.length - 377);
+            for (int offset = 0; offset <= maxOffset; offset++) {
+                if (bytes[offset] == 0x47 && bytes[offset + 188] == 0x47 && bytes[offset + 376] == 0x47) {
+                    return true;
+                }
+            }
+        } else if (bytes.length >= 189) {
+            int maxOffset = Math.min(187, bytes.length - 189);
+            for (int offset = 0; offset <= maxOffset; offset++) {
+                if (bytes[offset] == 0x47 && bytes[offset + 188] == 0x47) {
+                    return true;
+                }
+            }
         }
         if (bytes.length < 12) return false;
         String head = new String(bytes, 0, Math.min(bytes.length, 96), java.nio.charset.StandardCharsets.ISO_8859_1);
@@ -450,11 +490,21 @@ final class StreamProbe {
         }
     }
 
-    private static final class Playlist {
+    static final class Playlist {
         boolean master;
         boolean encrypted;
         final Map<String, Long> links = new LinkedHashMap<>();
         final List<String> uris = new ArrayList<>();
+    }
+
+    private static final class ReadSample {
+        final byte[] bytes;
+        final boolean truncated;
+
+        ReadSample(byte[] bytes, boolean truncated) {
+            this.bytes = bytes;
+            this.truncated = truncated;
+        }
     }
 
     private static final class Sample {
@@ -463,25 +513,27 @@ final class StreamProbe {
         final String reason;
         final String url;
         final byte[] bytes;
+        final boolean truncated;
 
-        Sample(boolean ok, String state, String reason, String url, byte[] bytes) {
+        Sample(boolean ok, String state, String reason, String url, byte[] bytes, boolean truncated) {
             this.ok = ok;
             this.state = state;
             this.reason = reason;
             this.url = url;
             this.bytes = bytes;
+            this.truncated = truncated;
         }
 
-        static Sample success(String url, byte[] bytes) {
-            return new Sample(true, "ok", "", url, bytes);
+        static Sample success(String url, byte[] bytes, boolean truncated) {
+            return new Sample(true, "ok", "", url, bytes, truncated);
         }
 
         static Sample failure(String reason) {
-            return new Sample(false, "bad", reason, "", new byte[0]);
+            return new Sample(false, "bad", reason, "", new byte[0], false);
         }
 
         static Sample unknown(String reason) {
-            return new Sample(false, "unknown", reason, "", new byte[0]);
+            return new Sample(false, "unknown", reason, "", new byte[0], false);
         }
 
         boolean empty() {

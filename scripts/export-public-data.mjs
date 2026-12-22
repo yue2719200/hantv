@@ -2,9 +2,20 @@
 import {mkdir, readFile, writeFile} from "node:fs/promises";
 import path from "node:path";
 
-const source = path.resolve("android/app/src/main/assets/channels.json");
+const sourceCandidates = [
+  path.resolve("work/public-channels.json"),
+  path.resolve("public-data/channels.json"),
+];
+let raw;
+for (const candidate of sourceCandidates) {
+  try {
+    raw = await readFile(candidate, "utf8");
+    break;
+  } catch {}
+}
+if (!raw) throw new Error("缺少脱敏频道表；请先运行 node scripts/build-sync.mjs --seed");
 const target = path.resolve("public-data/channels.json");
-const data = JSON.parse(await readFile(source, "utf8"));
+const data = JSON.parse(raw);
 if (Object.prototype.hasOwnProperty.call(data, "urlRules")) {
   throw new Error("公开底表不得携带本地 urlRules");
 }

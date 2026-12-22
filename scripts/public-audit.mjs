@@ -181,6 +181,52 @@ function validatePublicSite(file, content) {
   return [];
 }
 
+export function scanPublicArtifact(file, content) {
+  const relative = normalizeRelative(file);
+  const issues = [];
+  for (const [rule, pattern] of CONTENT_RULES) {
+    const match = pattern.exec(content);
+    if (match) {
+      issues.push(issue(relative, lineNumber(content, match.index), rule, match[0]));
+    }
+  }
+  const sourcesMatch = /const sources = ([^;\n]+);/.exec(content);
+  if (sourcesMatch && sourcesMatch[1].trim() !== "/*SOURCES*/[]" && sourcesMatch[1].trim() !== "[]") {
+    issues.push(issue(relative, lineNumber(content, sourcesMatch.index), "public-artifact-embedded-sources", sourcesMatch[0]));
+  }
+  const policyMatch = /const sourcePolicy = ([^;\n]+);/.exec(content);
+  if (policyMatch && policyMatch[1].trim() !== "/*POLICY*/{}" && policyMatch[1].trim() !== "{}") {
+    issues.push(issue(relative, lineNumber(content, policyMatch.index), "public-artifact-embedded-policy", policyMatch[0]));
+  }
+  const seedMatch = /const seed = (\{[^\n]+\});/.exec(content);
+  if (seedMatch) {
+    issues.push(...validatePublicChannelData(relative, seedMatch[1]));
+  }
+  return issues;
+}
+
+export async function auditPublicArtifacts({root, files = [
+  "outputs/TV.html",
+  "outputs/TV-Sync.html",
+  "android/app/src/main/assets/app-public.html",
+  "work/site/index.html",
+]} = {}) {
+  const issues = [];
+  let scanned = 0;
+  for (const file of files) {
+    const relative = normalizeRelative(file);
+    let content;
+    try {
+      content = await readFile(path.join(root, relative), "utf8");
+    } catch {
+      continue;
+    }
+    scanned++;
+    issues.push(...scanPublicArtifact(relative, content));
+  }
+  return {scanned, issues};
+}
+
 export async function auditPublicFiles({root, files}) {
   const issues = [];
   let scanned = 0;
@@ -223,6 +269,17 @@ async function main() {
   const rootIndex = args.indexOf("--root");
   const root = path.resolve(rootIndex >= 0 ? args[rootIndex + 1] : process.cwd());
   const all = args.includes("--all");
+  const artifacts = args.includes("--artifacts");
+  if (artifacts) {
+    const result = await auditPublicArtifacts({root});
+    if (!result.scanned) throw new Error("未找到可审计的公开构建产物；请先运行构建脚本");
+    console.log(`Public artifact audit: ${result.scanned} files, ${result.issues.length} issues`);
+    for (const item of result.issues.slice(0, 80)) {
+      console.error(`${item.file}:${item.line} [${item.rule}] ${item.sample}`);
+    }
+    if (result.issues.length) process.exitCode = 1;
+    return;
+  }
   const files = all ? await walk(root) : trackedFiles(root);
   if (!files.length && !all) {
     throw new Error("没有可审计的 Git 跟踪文件；导出目录请先执行 git add");

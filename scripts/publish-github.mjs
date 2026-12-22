@@ -56,6 +56,7 @@ const androidFiles = [
   "app/src/main/java",
   "app/src/main/res",
   "app/src/main/assets/vpn",
+  "app/src/test",
 ];
 
 function git(argumentsList, {allowFailure = false} = {}) {
@@ -188,6 +189,7 @@ run(process.execPath, ["scripts/public-audit.mjs"]);
 runNpm(["ci", "--ignore-scripts"]);
 runNpm(["test"]);
 runNpm(["run", "build:demo"]);
+run(process.execPath, ["scripts/public-audit.mjs", "--artifacts"]);
 run(process.execPath, ["scripts/public-audit.mjs"]);
 run("git", ["diff", "--exit-code"]);
 

@@ -15,11 +15,17 @@ android {
         applicationId "com.yuauxuan.tv"
         minSdk 23
         targetSdk 35
-        versionCode 17
-        versionName "0.5.5"
+        versionCode 18
+        versionName "0.5.6"
         buildConfigField "String", "ENTRY_ASSET", "\"app-public.html\""
-        ndk {
-            abiFilters "arm64-v8a", "armeabi-v7a"
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include "arm64-v8a", "armeabi-v7a"
+            universalApk true
         }
     }
 
@@ -48,6 +54,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            excludes += ["**/x86/**", "**/x86_64/**"]
         }
     }
 }
@@ -60,4 +67,5 @@ dependencies {
     implementation files("libs/libmihomo-android-v0.3.22.aar")
     implementation "androidx.webkit:webkit:1.12.1"
     implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.21"
+    testImplementation "junit:junit:4.13.2"
 }

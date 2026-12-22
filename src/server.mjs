@@ -1,4 +1,5 @@
-import { createReadStream, promises as fs } from "node:fs";
+import crypto from "node:crypto";
+import { createReadStream, promises as fs, readFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,9 @@ import { IptvService } from "./service.mjs";
 import { errorMessage, nowIso } from "./util.mjs";
 
 const PUBLIC_DIR = path.join(PROJECT_ROOT, "public");
-const PACKAGE_VERSION = "0.5.5";
+const PACKAGE_VERSION = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).version;
 const STATIC_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
@@ -77,6 +80,13 @@ async function readJsonBody(request, maxBytes = 1024 * 1024) {
   }
 }
 
+function safeTokenEqual(provided, expected) {
+  if (!provided || !expected) return false;
+  const a = crypto.createHash("sha256").update(String(provided)).digest();
+  const b = crypto.createHash("sha256").update(String(expected)).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 function hasAdminAuthorization(request, config) {
   const configured = String(config.security.adminToken || "");
   if (!configured) {
@@ -84,8 +94,8 @@ function hasAdminAuthorization(request, config) {
   }
   const header = String(request.headers["x-admin-token"] || "");
   const authorization = String(request.headers.authorization || "");
-  const bearer = authorization.replace(/^Bearer\s+/i, "");
-  return header === configured || bearer === configured;
+  const bearer = /^Bearer\s+/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, "") : "";
+  return safeTokenEqual(header, configured) || safeTokenEqual(bearer, configured);
 }
 
 function requireAdmin(request, response, service) {

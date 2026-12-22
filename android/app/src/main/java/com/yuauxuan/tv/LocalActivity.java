@@ -62,11 +62,19 @@ public class LocalActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private boolean backPending;
     private ProxyCore proxyCore;
+    private ProxyCore.StateListener proxyListener;
     private LivePlayer live;
     private StreamProbe probe;
     private boolean resumePlaybackOnReturn;
     private boolean resumeHtmlOnReturn;
+    private volatile boolean htmlPlaying;
     private final Handler healthHandler = new Handler(Looper.getMainLooper());
+    private final Runnable backTimeout = () -> {
+        if (!backPending) return;
+        backPending = false;
+        if (isFinishing() || isDestroyed()) return;
+        LocalActivity.super.onBackPressed();
+    };
     private final Runnable healthCheck = new Runnable() {
         @Override
         public void run() {
@@ -147,6 +155,22 @@ public class LocalActivity extends Activity {
                     });
                 }
         );
+        proxyListener = (stateJson, proxyChanged) -> {
+            if (proxyChanged) {
+                if (live != null) live.evictConnections();
+                if (probe != null) probe.evictConnections();
+            }
+            WebView target = webView;
+            if (target == null) return;
+            target.post(() -> {
+                if (webView != target) return;
+                webView.evaluateJavascript(
+                        "window.onProxyState?.(" + org.json.JSONObject.quote(stateJson) + ")",
+                        null
+                );
+            });
+        };
+        proxyCore.addListener(proxyListener);
         hideSystemBars();
         reloadEntry();
     }
@@ -407,9 +431,13 @@ public class LocalActivity extends Activity {
         }
         if (backPending) return;
         backPending = true;
+        healthHandler.removeCallbacks(backTimeout);
+        healthHandler.postDelayed(backTimeout, 800);
         webView.evaluateJavascript(
                 "(function(){try{return Boolean(window.tvHandleBack&&window.tvHandleBack())}catch(e){return false}})()",
                 handled -> {
+                    healthHandler.removeCallbacks(backTimeout);
+                    if (!backPending) return;
                     backPending = false;
                     if (isFinishing() || isDestroyed()) return;
                     if ("true".equals(handled) || "\"true\"".equals(handled)) return;
@@ -511,25 +539,29 @@ public class LocalActivity extends Activity {
         super.onPause();
         healthHandler.removeCallbacks(healthCheck);
         resumePlaybackOnReturn = live != null && live.pauseForBackground();
+        resumeHtmlOnReturn = !resumePlaybackOnReturn && htmlPlaying;
         if (webView != null) {
-            webView.evaluateJavascript(
-                    "try{var v=document.querySelector('video');"
-                            + "window.__tvResumeHtml=!!(v&&!v.paused&&typeof window.liveEvent!=='function');"
-                            + "if(window.__tvResumeHtml)v.pause();window.__tvResumeHtml}catch(e){false}",
-                    value -> {
-                        if (!resumePlaybackOnReturn) {
-                            resumeHtmlOnReturn = "true".equals(value) || "\"true\"".equals(value);
-                        }
-                    }
-            );
+            if (resumeHtmlOnReturn) {
+                webView.evaluateJavascript(
+                        "try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();}catch(e){}",
+                        null
+                );
+            }
             webView.onPause();
         }
     }
 
     @Override
     protected void onDestroy() {
+        healthHandler.removeCallbacksAndMessages(null);
+        backPending = false;
         resumePlaybackOnReturn = false;
         resumeHtmlOnReturn = false;
+        htmlPlaying = false;
+        if (proxyCore != null && proxyListener != null) {
+            proxyCore.removeListener(proxyListener);
+            proxyListener = null;
+        }
         if (probe != null) probe.close();
         probe = null;
         if (live != null) live.close();
@@ -546,13 +578,38 @@ public class LocalActivity extends Activity {
     }
 
     private final class Bridge {
-        private int brightness = -1;
+        private volatile int brightness = -1;
+
+        private int detectInitialBrightnessPercent() {
+            float windowValue = getWindow().getAttributes().screenBrightness;
+            if (windowValue >= 0f && windowValue <= 1f) {
+                return Math.max(5, Math.min(100, Math.round(windowValue * 100f)));
+            }
+            int maxSetting = 255;
+            try {
+                int resId = getResources().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android");
+                if (resId > 0) {
+                    int configuredMax = getResources().getInteger(resId);
+                    if (configuredMax > 0) maxSetting = configuredMax;
+                }
+            } catch (Exception ignored) {
+                // Fall back to standard 0-255 scale or power-of-two scaling below.
+            }
+            int current = android.provider.Settings.System.getInt(
+                    getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS, maxSetting / 2);
+            if (current > maxSetting) {
+                if (current <= 1023) maxSetting = 1023;
+                else if (current <= 2047) maxSetting = 2047;
+                else if (current <= 4095) maxSetting = 4095;
+                else maxSetting = current;
+            }
+            return Math.max(5, Math.min(100, Math.round(current * 100f / Math.max(1, maxSetting))));
+        }
 
         @JavascriptInterface
         public int liveAdjust(String side, int delta) {
             if ("brightness".equals(side)) {
-                if (brightness < 0) brightness = android.provider.Settings.System.getInt(
-                        getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) * 100 / 255;
+                if (brightness < 0) brightness = detectInitialBrightnessPercent();
                 brightness = Math.max(5, Math.min(100, brightness + delta));
                 int level = brightness;
                 runOnUiThread(() -> {
@@ -596,6 +653,11 @@ public class LocalActivity extends Activity {
             runOnUiThread(() -> {
                 if (live != null) live.command(action, value);
             });
+        }
+
+        @JavascriptInterface
+        public void liveHtmlState(boolean playing) {
+            htmlPlaying = playing;
         }
 
         @JavascriptInterface

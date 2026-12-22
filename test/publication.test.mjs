@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
-import {checkPublicPath, scanPublicContent} from "../scripts/public-audit.mjs";
+import {checkPublicPath, scanPublicArtifact, scanPublicContent} from "../scripts/public-audit.mjs";
 
 test("公开审计会拒绝凭据、私有地址与真实播放列表链接", () => {
   const privateHost = ["https://", "private-demo", ".workers.dev"].join("");
@@ -70,4 +70,13 @@ test("源码不内置具体电视源或真实 Worker 地址", async () => {
   assert.match(buildSync, /--demo/);
   assert.match(config, /sources: \[\]/);
   assert.match(hubApp, /const DEFAULT_SOURCES = \[\];/);
+});
+
+test("公开构建产物审计会拦截非空 sources、私有策略和凭据", () => {
+  const cleanHtml = 'const sources = /*SOURCES*/[]; const sourcePolicy = /*POLICY*/{}; const seed = {"channels":[{"displayName":"Demo","urls":["https://example.invalid/live.m3u8"]}]};';
+  assert.equal(scanPublicArtifact("work/site/index.html", cleanHtml).length, 0);
+  const leakedSources = 'const sources = ["https://example.org/private.m3u"]; const sourcePolicy = /*POLICY*/{};';
+  assert.ok(scanPublicArtifact("work/site/index.html", leakedSources).some(item => item.rule === "public-artifact-embedded-sources"));
+  const leakedPolicy = 'const sources = /*SOURCES*/[]; const sourcePolicy = {"urlRules":[{"host":"example.invalid","pathnameSuffix":".php"}]};';
+  assert.ok(scanPublicArtifact("outputs/TV.html", leakedPolicy).some(item => item.rule === "public-artifact-embedded-policy"));
 });

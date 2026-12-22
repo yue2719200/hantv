@@ -18,7 +18,7 @@ export function bestPlaylistUri(text) {
   for (let index = 0; index < lines.length; index++) {
     if (!lines[index].startsWith("#EXT-X-STREAM-INF")) continue;
     const attributes = lines[index];
-    const bandwidth = Number(attributes.match(/(?:^|:)BANDWIDTH=(\d+)/i)?.[1] || 0);
+    const bandwidth = Number(attributes.match(/(?:^|[,:])BANDWIDTH=(\d+)/i)?.[1] || 0);
     const resolution = attributes.match(/RESOLUTION=(\d+)x(\d+)/i);
     const height = Number(resolution?.[2] || 0);
     let uri = "";

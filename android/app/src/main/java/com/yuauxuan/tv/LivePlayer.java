@@ -44,12 +44,18 @@ final class LivePlayer {
     private final FrameLayout surface;
     private final TextureView texture;
     private final WebView page;
+    private final OkHttpClient httpClient;
     private final OkHttpDataSource.Factory network;
     private ExoPlayer engine;
     private final List<TrackChoice> videoChoices = new ArrayList<>();
     private final List<TrackChoice> audioChoices = new ArrayList<>();
     private double aspect = 16.0 / 9;
     private boolean crop;
+    private int lastLeft = Integer.MIN_VALUE;
+    private int lastTop = Integer.MIN_VALUE;
+    private int lastWidth = -1;
+    private int lastHeight = -1;
+    private boolean lastCrop;
     private int generation;
     private boolean resumeAfterBackground;
 
@@ -71,7 +77,7 @@ final class LivePlayer {
         surface.addView(texture);
         surface.setVisibility(View.GONE);
         root.addView(surface, 0);
-        OkHttpClient client = new OkHttpClient.Builder()
+        httpClient = new OkHttpClient.Builder()
                 .connectTimeout(6, TimeUnit.SECONDS).readTimeout(9, TimeUnit.SECONDS)
                 .proxySelector(new ProxySelector() {
                     public List<Proxy> select(URI uri) {
@@ -79,11 +85,30 @@ final class LivePlayer {
                     }
                     public void connectFailed(URI uri, SocketAddress address, IOException failure) {}
                 }).build();
-        network = new OkHttpDataSource.Factory(client).setUserAgent(page.getSettings().getUserAgentString());
+        network = new OkHttpDataSource.Factory(httpClient).setUserAgent(page.getSettings().getUserAgentString());
+    }
+
+    void evictConnections() {
+        httpClient.connectionPool().evictAll();
+    }
+
+    static String resolveMimeType(String path, String kind) {
+        String lower = path == null ? "" : path.toLowerCase(Locale.ROOT);
+        if ("dash".equals(kind) || lower.endsWith(".mpd")) return MimeTypes.APPLICATION_MPD;
+        if ("hls".equals(kind) || lower.endsWith(".m3u8")) return MimeTypes.APPLICATION_M3U8;
+        return null;
     }
 
     void position(int left, int top, int width, int height, boolean fill) {
         if (width <= 0 || height <= 0) return;
+        if (left == lastLeft && top == lastTop && width == lastWidth && height == lastHeight && fill == lastCrop) {
+            return;
+        }
+        lastLeft = left;
+        lastTop = top;
+        lastWidth = width;
+        lastHeight = height;
+        lastCrop = fill;
         FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(width, height);
         bounds.leftMargin = left;
         bounds.topMargin = top;
@@ -115,9 +140,8 @@ final class LivePlayer {
             texture.setAlpha(0);
             engine.setVideoTextureView(texture);
             MediaItem.Builder item = new MediaItem.Builder().setUri(uri);
-            String path = String.valueOf(uri.getPath()).toLowerCase(Locale.ROOT);
-            if ("dash".equals(kind) || path.endsWith(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
-            else if ("hls".equals(kind) || path.endsWith(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
+            String mimeType = resolveMimeType(uri.getPath(), kind);
+            if (mimeType != null) item.setMimeType(mimeType);
             engine.setMediaItem(item.build());
             engine.prepare();
             engine.play();
@@ -248,9 +272,12 @@ final class LivePlayer {
     }
 
     void command(String action, int value) {
+        if ("stop".equals(action)) {
+            stopPlayback();
+            return;
+        }
         if (engine == null) return;
         switch (action) {
-            case "stop": close(); break;
             case "pause": engine.pause(); break;
             case "play": engine.play(); break;
             case "live": engine.seekToDefaultPosition(); engine.play(); break;

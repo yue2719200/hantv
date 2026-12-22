@@ -9,7 +9,19 @@ import { normalizeProxyUrl } from "./config.mjs";
 export const DEFAULT_USER_AGENT =
   "YuanXuanTV/0.1 (+https://localhost; Android TV compatible IPTV hub)";
 
+const MAX_AGENT_CACHE = 8;
 const agentCache = new Map();
+
+export function clearHttpAgentCache() {
+  for (const agent of agentCache.values()) {
+    try {
+      agent.destroy?.();
+    } catch {
+      // Ignore cleanup errors for closing proxy agents.
+    }
+  }
+  agentCache.clear();
+}
 
 function hasEnvironmentProxy() {
   return Boolean(
@@ -30,6 +42,16 @@ export function getHttpAgent(proxyUrl = "") {
     return undefined;
   }
   if (!agentCache.has(key)) {
+    if (agentCache.size >= MAX_AGENT_CACHE) {
+      const oldestKey = agentCache.keys().next().value;
+      const oldest = agentCache.get(oldestKey);
+      try {
+        oldest?.destroy?.();
+      } catch {
+        // Ignore cleanup errors for evicted agents.
+      }
+      agentCache.delete(oldestKey);
+    }
     const agent = normalized
       ? new ProxyAgent({ getProxyForUrl: () => normalized })
       : new ProxyAgent();
