@@ -22,7 +22,7 @@ const PUBLIC_SITE_DATA = "public-data/public-site.json";
 const PATH_RULES = [
   ["private-directory", /^(?:outputs|work|data|node_modules|\.git|\.wrangler)(?:\/|$)/],
   ["android-local-seed", /^android\/app\/src\/local(?:\/|$)/],
-  ["generated-channel-snapshot", /^android\/app\/src\/main\/assets\/(?:channels\.json|app-(?:public|local)\.html)$/],
+  ["generated-channel-snapshot", /^android\/app\/src\/(?:main|public)\/assets\/(?:channels\.json|app-(?:public|local)\.html)$/],
   ["rendered-private-page", /^(?:TV-Home|TV-Private-Sync|TV|TV-Sync)\.html$/],
   ["private-config-or-key", /(?:^|\/)(?:sync-private\.json|private\.json|.*\.keystore|.*\.jks|\.env(?:\..+)?)$/],
   ["real-worker-config", /^wrangler\.jsonc$/],
@@ -208,7 +208,7 @@ export function scanPublicArtifact(file, content) {
 export async function auditPublicArtifacts({root, files = [
   "outputs/TV.html",
   "outputs/TV-Sync.html",
-  "android/app/src/main/assets/app-public.html",
+  "android/app/src/public/assets/app-public.html",
   "work/site/index.html",
 ]} = {}) {
   const issues = [];

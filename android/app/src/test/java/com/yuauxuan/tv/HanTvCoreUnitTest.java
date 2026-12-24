@@ -64,7 +64,26 @@ public class HanTvCoreUnitTest {
     }
 
     @Test
+    public void proxyCoreGuardsOperationSequenceLanBypassAndGeoStamp() {
+        assertFalse(ProxyCore.shouldAbortOperation(5L, 5L));
+        assertTrue(ProxyCore.shouldAbortOperation(6L, 5L));
+
+        List<String> bypass = ProxyCore.webViewBypassRules();
+        assertTrue(bypass.contains("<local>"));
+        assertTrue(bypass.contains("192.168.0.0/16"));
+        assertTrue(bypass.contains("10.0.0.0/8"));
+        assertTrue(bypass.contains("172.16.0.0/12"));
+        assertTrue(bypass.contains("appassets.androidplatform.net"));
+
+        assertTrue(ProxyCore.needsGeoRefresh(false, 0, "19:0.5.7", "19:0.5.7"));
+        assertTrue(ProxyCore.needsGeoRefresh(true, 0, "19:0.5.7", "19:0.5.7"));
+        assertTrue(ProxyCore.needsGeoRefresh(true, 4096, "18:0.5.6", "19:0.5.7"));
+        assertFalse(ProxyCore.needsGeoRefresh(true, 4096, "19:0.5.7", "19:0.5.7"));
+    }
+
+    @Test
     public void streamProbeDropsTruncatedLastLineAndSniffsShiftedTsAndId3Adts() {
+        assertTrue(StreamProbe.NON_PLAYLIST_SAMPLE_BYTES >= 564);
         String truncated = "#EXTM3U\n#EXTINF:4,\nseg1.ts\n#EXTINF:4,\nseg2.ts\n#EXTINF:4,\nseg3.ts\n#EXTINF:4,\nseg4-cut";
         StreamProbe.Playlist parsed = StreamProbe.parsePlaylist(truncated, "https://example.invalid/live/index.m3u8", true);
         List<String> candidates = StreamProbe.mediaCandidates(parsed.uris);
@@ -75,10 +94,10 @@ public class HanTvCoreUnitTest {
         assertTrue(StreamProbe.looksLikeMedia(new byte[]{'I', 'D', '3', 4, 0}));
         assertTrue(StreamProbe.looksLikeMedia(new byte[]{(byte) 0xFF, (byte) 0xF1, 0x50, (byte) 0x80}));
 
-        byte[] shiftedTs = new byte[500];
-        shiftedTs[41] = 0x47;
-        shiftedTs[41 + 188] = 0x47;
-        shiftedTs[41 + 376] = 0x47;
+        byte[] shiftedTs = new byte[600];
+        shiftedTs[187] = 0x47;
+        shiftedTs[187 + 188] = 0x47;
+        shiftedTs[187 + 376] = 0x47;
         assertTrue(StreamProbe.looksLikeMedia(shiftedTs));
 
         byte[] html = "<!doctype html><html><body>404</body></html>".getBytes(StandardCharsets.UTF_8);

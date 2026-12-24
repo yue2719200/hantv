@@ -1,22 +1,25 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
+import {checkVersionConsistency} from "../scripts/release.mjs";
 import {readWatchSource} from "../scripts/watch-bundle.mjs";
 
 const read = file => readFile(file, "utf8");
 
-test("0.5.6 版本与发布缓存保持一致", async () => {
-  const [pkg, lock, server, gradle] = await Promise.all([
+test("0.5.7 版本与发布缓存保持一致", async () => {
+  const [pkg, lock, server, gradle, consistency] = await Promise.all([
     read("package.json"),
     read("package-lock.json"),
     read("src/server.mjs"),
     read("android/app/build.gradle"),
+    checkVersionConsistency(),
   ]);
-  assert.equal(JSON.parse(pkg).version, "0.5.6");
-  assert.equal(JSON.parse(lock).version, "0.5.6");
+  assert.equal(JSON.parse(pkg).version, "0.5.7");
+  assert.equal(JSON.parse(lock).version, "0.5.7");
   assert.match(server, /package\.json/);
-  assert.match(gradle, /versionCode 18/);
-  assert.match(gradle, /versionName "0\.5\.6"/);
+  assert.match(gradle, /versionCode 19/);
+  assert.match(gradle, /versionName "0\.5\.7"/);
+  assert.deepEqual(consistency.issues, []);
 });
 
 test("通用页面与私人构建使用显式且可失败的注入点", async () => {
@@ -75,14 +78,15 @@ test("公开 APK 使用脱敏底表，私人本地 APK 使用完整线路底表"
   assert.match(buildSync, /snapshot\(lists, 0, true, snapshotOptions\)/);
   assert.match(buildSync, /loadSourcePolicy/);
   assert.match(buildSync, /work\/public-channels\.json/);
-  assert.match(buildSync, /android\/app\/src\/main\/assets\/app-public\.html/);
+  assert.match(buildSync, /android\/app\/src\/public\/assets\/app-public\.html/);
   assert.match(buildSync, /const sources = \/\*SOURCES\*\/\[\];/);
   assert.match(privateBuild, /const local = snapshot\(lists, 0, false, privatePolicy\)/);
   assert.match(privateBuild, /created: Date\.now\(\)/);
   assert.match(privateBuild, /const seed = " \+ jsValue\(localSeed\)/);
   assert.match(privateBuild, /work\/local-channels\.json/);
   assert.match(privateBuild, /android\/app\/src\/local\/assets\/app-local\.html/);
-  assert.match(gradle, /local \{\s*initWith debug\s*versionNameSuffix "-local"/);
+  assert.match(gradle, /src\/public\/assets/);
+  assert.match(gradle, /local \{\s*initWith debug\s*versionNameSuffix "-local"\s*debuggable false\s*minifyEnabled true\s*shrinkResources true/);
   assert.match(gradle, /ENTRY_ASSET/);
   assert.match(gradle, /app-public\.html/);
   assert.match(gradle, /app-local\.html/);

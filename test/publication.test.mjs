@@ -22,6 +22,7 @@ test("公开审计拒绝会把频道表、订阅或生成产物带入仓库的�
     "android/app/src/local/assets/channels.json",
     "android/app/src/main/assets/channels.json",
     "android/app/src/main/assets/app-public.html",
+    "android/app/src/public/assets/app-public.html",
     "wrangler.jsonc",
     "TV-Home.html",
     "secrets/sync-private.json",

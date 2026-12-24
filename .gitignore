@@ -19,6 +19,7 @@ android/local.properties
 .env
 *.log
 android/app/src/local/
+android/app/src/public/
 android/app/src/main/assets/channels.json
 android/app/src/main/assets/app-public.html
 android/app/src/main/assets/app-local.html

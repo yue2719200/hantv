@@ -69,7 +69,7 @@ if (demoMode) {
     }
   }
 }
-await mkdir("android/app/src/main/assets", {recursive:true});
+await mkdir("android/app/src/public/assets", {recursive:true});
 
 const library = await read("public/vendor/hls.min.js");
 const watch = await readWatchSource();
@@ -80,7 +80,7 @@ page = replaceOnce(page, "/*WATCH*/", watch, "播放器脚本");
 page = replaceOnce(page, "/*SEED*/null", seed.replace(/</g, "\\u003c"), "内置频道表");
 if (!page.includes("const runtime = /*RUNTIME*/{};")) throw new Error("构建标记缺失：运行时配置");
 await writeFile("outputs/TV.html", page);
-await writeFile("android/app/src/main/assets/app-public.html", page);
+await writeFile("android/app/src/public/assets/app-public.html", page);
 
 await mkdir("work/site", {recursive:true});
 let sitePage = replaceOnce(

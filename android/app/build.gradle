@@ -15,9 +15,18 @@ android {
         applicationId "com.yuauxuan.tv"
         minSdk 23
         targetSdk 35
-        versionCode 18
-        versionName "0.5.6"
+        versionCode 19
+        versionName "0.5.7"
         buildConfigField "String", "ENTRY_ASSET", "\"app-public.html\""
+    }
+
+    sourceSets {
+        debug {
+            assets.srcDirs += ["src/public/assets"]
+        }
+        release {
+            assets.srcDirs += ["src/public/assets"]
+        }
     }
 
     splits {
@@ -38,10 +47,14 @@ android {
             initWith debug
             versionNameSuffix "-local"
             debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             buildConfigField "String", "ENTRY_ASSET", "\"app-local.html\""
         }
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }

@@ -1,5 +1,11 @@
 # 架构设计
 
+## 0.5.7 资产隔离、R8 瘦身与可中断代理状态机
+
+- Android 构建变体资产正式分流：`android/app/src/main/assets/` 仅保留共用 `vpn/` Geo 规则与许可，`debug`/`release` 经独立 `src/public/assets` 仅打包脱敏 `app-public.html`，`local` 仅打包 `src/local/assets/app-local.html`，消除双份 HTML 冗余；`local` 与 `release` 开启 R8 代码/资源裁剪。
+- `ProxyCore` 使用 `AtomicLong opSeq` 与活跃连接句柄隔离异步订阅更新与停用/退出指令，并通过 `ProxyConfig.Builder.addBypassRule` 为局域网段和本地资源放行直连。
+- CI 同步运行 Node 与 Android JUnit 4 双端测试，`scripts/release.mjs` 固化版本校验、公开产物审计、APK 验签对齐与 ZIP 资产边界检查。
+
 ## 0.5.6 公开产物隔离、前端模块化与 ABI 分包
 
 - 公开构建与私用构建彻底解耦：`scripts/build-sync.mjs` 输出的 `TV.html`、`TV-Sync.html`、`app-public.html` 和 `work/site/index.html` 固定保持 `const sources = /*SOURCES*/[]; const sourcePolicy = /*POLICY*/{};`，仅包含脱敏频道底表；`scripts/public-audit.mjs --artifacts` 在 CI 和公开同步前强制校验全部公开 HTML 构建产物，防止本机播放列表 URL 或私有策略进入公开分发面。

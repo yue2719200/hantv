@@ -3,6 +3,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import {RelayManager, RelaySigner} from "../src/relay.mjs";
+import {inferDesktopProtocol} from "../scripts/desktop.mjs";
 import {readWatchSource} from "../scripts/watch-bundle.mjs";
 
 async function loadWatchHelpers() {
@@ -114,7 +115,7 @@ async function loadWatchHelpers() {
   vm.createContext(sandbox);
   vm.runInContext(
     `const shortHash = v => v; const sources = []; const sourcePolicy = {};\n${code}\n${body}\n` +
-    `this.__exports = { selectInitialCatalog, validUrlRules, activeUrlRulesFor, apply, nextUris, looksLikeMedia, formatDeckQuality, setLevels: lvls => { currentLevels = lvls; } };`,
+    `this.__exports = { selectInitialCatalog, validUrlRules, activeUrlRulesFor, apply, nextUris, hasEncryptedKey, looksLikeMedia, formatDeckQuality, jumpToChannelNumber, inputChannelDigit, setLevels: lvls => { currentLevels = lvls; } };`,
     sandbox,
   );
   return sandbox.__exports;
@@ -191,6 +192,42 @@ test("浏览器媒体嗅探识别 ID3、ADTS 与非 0 偏移 MPEG-TS，且截断
     "seg-4-trunc",
   ].join("\n");
   assert.deepEqual([...nextUris(truncatedPlaylist, true)], ["seg-3.ts", "seg-2.ts"]);
+});
+
+test("浏览器主清单按清晰度/码率优选前 3 变体且识别 #EXT-X-KEY 加密流", async () => {
+  const {nextUris, hasEncryptedKey} = await loadWatchHelpers();
+  const master = [
+    "#EXTM3U",
+    "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360",
+    "low.m3u8",
+    "#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080",
+    "fhd.m3u8",
+    "#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720",
+    "hd.m3u8",
+    "#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=854x480",
+    "sd.m3u8",
+  ].join("\n");
+  assert.deepEqual([...nextUris(master, false)], ["fhd.m3u8", "hd.m3u8", "sd.m3u8"]);
+
+  const encryptedMedia = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:4,\nseg1.ts\n";
+  const clearMedia = "#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:4,\nseg1.ts\n";
+  assert.equal(hasEncryptedKey(encryptedMedia, false), true);
+  assert.equal(hasEncryptedKey(clearMedia, false), false);
+});
+
+test("desktop.mjs 按扩展名识别协议，不把直连流强行当 HLS", () => {
+  assert.equal(inferDesktopProtocol("https://example.invalid/live/ch1.m3u8?token=1"), "hls");
+  assert.equal(inferDesktopProtocol("https://example.invalid/live/ch1.ts"), "file");
+  assert.equal(inferDesktopProtocol("https://example.invalid/live/ch1.flv?a=1"), "file");
+  assert.equal(inferDesktopProtocol("https://example.invalid/live/ch1"), "unknown");
+});
+
+test("APK 手势防误触、遥控数字换台与切回前台同步冷却已接线", async () => {
+  const watch = await readWatchSource();
+  assert.match(watch, /suppressDeckClickUntil/);
+  assert.match(watch, /function jumpToChannelNumber/);
+  assert.match(watch, /function inputChannelDigit/);
+  assert.match(watch, /SYNC_VISIBILITY_COOLDOWN_MS/);
 });
 
 test("formatDeckQuality 在同分辨率双码率时显示码率区分", async () => {

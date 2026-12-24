@@ -324,8 +324,14 @@ final class LivePlayer {
         resumeAfterBackground = false;
         videoChoices.clear();
         audioChoices.clear();
+        texture.setAlpha(0);
         surface.setVisibility(View.GONE);
         if (engine != null) {
+            TrackSelectionParameters resetTracks = engine.getTrackSelectionParameters().buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .build();
+            engine.setTrackSelectionParameters(resetTracks);
             engine.stop();
             engine.clearMediaItems();
         }
@@ -337,5 +343,8 @@ final class LivePlayer {
             engine.release();
             engine = null;
         }
+        httpClient.dispatcher().cancelAll();
+        httpClient.dispatcher().executorService().shutdown();
+        httpClient.connectionPool().evictAll();
     }
 }

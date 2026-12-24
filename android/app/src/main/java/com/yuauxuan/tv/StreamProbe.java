@@ -44,6 +44,7 @@ final class StreamProbe {
     private static final int MAX_DEPTH = 4;
     private static final int MAX_REDIRECTS = 5;
     private static final int MEDIA_SAMPLE_BYTES = 8 * 1024;
+    static final int NON_PLAYLIST_SAMPLE_BYTES = 2 * 1024;
     private static final int PLAYLIST_SAMPLE_BYTES = 128 * 1024;
     private static final Pattern BANDWIDTH = Pattern.compile("(?:^|[,:])BANDWIDTH=(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern RESOLUTION = Pattern.compile("RESOLUTION=(\\d+)x(\\d+)", Pattern.CASE_INSENSITIVE);
@@ -265,6 +266,7 @@ final class StreamProbe {
         byte[] prefixBytes = new byte[16];
         int prefixLength = 0;
         boolean prefixChecked = false;
+        boolean playlistPrefix = false;
         int total = 0;
         boolean reachedEof = false;
         while (total < PLAYLIST_SAMPLE_BYTES) {
@@ -284,9 +286,12 @@ final class StreamProbe {
             }
             output.write(buffer, 0, read);
             total += read;
-            if (!prefixChecked && total >= 512) {
+            if (!prefixChecked && prefixLength >= 16) {
                 prefixChecked = true;
-                if (!looksLikePlaylistPrefix(prefixBytes, prefixLength)) break;
+                playlistPrefix = looksLikePlaylistPrefix(prefixBytes, prefixLength);
+            }
+            if (prefixChecked && !playlistPrefix && total >= NON_PLAYLIST_SAMPLE_BYTES) {
+                break;
             }
         }
         return new ReadSample(output.toByteArray(), !reachedEof && total >= PLAYLIST_SAMPLE_BYTES);

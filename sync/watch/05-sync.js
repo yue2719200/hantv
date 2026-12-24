@@ -83,6 +83,9 @@ function apply(data, cloud = false, deferWhilePlaying = false) {
   measure();
 }
 
+const SYNC_VISIBILITY_COOLDOWN_MS = 60 * 1000;
+let lastSyncSuccessAt = 0;
+
 function sync(pair) {
   if (!pair) return Promise.resolve(false);
   if (syncPromise) return syncPromise;
@@ -104,6 +107,7 @@ function sync(pair) {
       apply(JSON.parse(new TextDecoder().decode(plain)),true,true);
       pairing = pair;
       saveSetting("pair",pair);
+      lastSyncSuccessAt = Date.now();
       setNote("cloudSynced",{time:new Date().toLocaleString(locale())});
       return true;
     } catch (error) {

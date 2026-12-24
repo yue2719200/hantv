@@ -221,7 +221,10 @@ function setupDeck(){
     video.style.objectFit = fillVideo?"cover":"contain";
     positionSurface(true);
   };
+  let drag;
+  let suppressDeckClickUntil = 0;
   deck.onclick = event=>{
+    if (Date.now() < suppressDeckClickUntil) return;
     if (event.target.closest("button")) return showDeck();
     if (tapTimer) {
       clearTimeout(tapTimer);
@@ -234,14 +237,14 @@ function setupDeck(){
       else showDeck();
     },230);
   };
-  let drag;
   deck.onpointerdown = event=>{
     if (tvMode || event.target.closest("button")) return;
     const bounds = deck.getBoundingClientRect();
-    drag = {top:event.clientY,side:event.clientX-bounds.left<bounds.width/2?"brightness":"volume",height:bounds.height};
+    drag = {top:event.clientY,side:event.clientX-bounds.left<bounds.width/2?"brightness":"volume",height:bounds.height,moved:false};
   };
   deck.onpointermove = event=>{
     if (!drag || Math.abs(event.clientY-drag.top)<10) return;
+    drag.moved = true;
     const amount = Math.round((drag.top-event.clientY)*100/drag.height);
     drag.top = event.clientY;
     const level = window.AndroidTV.liveAdjust(drag.side,amount);
@@ -249,7 +252,10 @@ function setupDeck(){
     clearTimeout(hintTimer);
     hintTimer = setTimeout(()=>el("liveHint").textContent="",900);
   };
-  deck.onpointerup = deck.onpointercancel = ()=>drag=null;
+  deck.onpointerup = deck.onpointercancel = ()=>{
+    if (drag?.moved) suppressDeckClickUntil = Date.now() + 350;
+    drag = null;
+  };
 }
 
 function choose(channel, start) {

@@ -145,6 +145,49 @@ function zap(step) {
   choose(next,true);
   if (!cinemaActive()) focusRow(buttons.get(next));
 }
+let digitBuffer = "";
+let digitTimer = null;
+function jumpToChannelNumber(channelNumber) {
+  const list = visibleChannels();
+  const target = Number.isInteger(channelNumber) && channelNumber >= 1 ? list[channelNumber - 1] : null;
+  if (!target) return false;
+  choose(target, true);
+  if (!cinemaActive()) focusRow(buttons.get(target));
+  else if (guideMode) showBanner();
+  return true;
+}
+function flushChannelDigits() {
+  clearTimeout(digitTimer);
+  digitTimer = null;
+  const num = Number(digitBuffer);
+  digitBuffer = "";
+  if (apkPlayer && el("liveHint").textContent.startsWith("CH ")) el("liveHint").textContent = "";
+  if (num >= 1) return jumpToChannelNumber(num);
+  return false;
+}
+function inputChannelDigit(digit) {
+  if (!/^[0-9]$/.test(String(digit))) return false;
+  if (digitBuffer.length >= 3) digitBuffer = "";
+  digitBuffer += String(digit);
+  const label = "CH " + digitBuffer;
+  if (apkPlayer) {
+    el("liveHint").textContent = label;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(()=>{ if (el("liveHint").textContent === label) el("liveHint").textContent = ""; }, 1400);
+  } else if (guideMode && cinemaActive()) {
+    clearTimeout(bannerTimer);
+    el("banner").textContent = label;
+    el("banner").classList.add("show");
+    bannerTimer = setTimeout(()=>el("banner").classList.remove("show"), 1400);
+  }
+  clearTimeout(digitTimer);
+  if (digitBuffer.length >= 3) {
+    flushChannelDigits();
+  } else {
+    digitTimer = setTimeout(flushChannelDigits, 1200);
+  }
+  return true;
+}
 function togglePlayPause() {
   if (player?.native) return liveCommand(player.paused?"play":"pause");
   if (!current) return;
@@ -271,7 +314,24 @@ function handleGuideKeys(event) {
   const capture = ()=>{event.preventDefault();event.stopImmediatePropagation()};
   if (key==="Escape") {
     capture();
+    if (digitBuffer) {
+      clearTimeout(digitTimer);
+      digitTimer = null;
+      digitBuffer = "";
+      if (apkPlayer && el("liveHint").textContent.startsWith("CH ")) el("liveHint").textContent = "";
+      return true;
+    }
     tvHandleBack();
+    return true;
+  }
+  if (active!==el("query") && /^[0-9]$/.test(key)) {
+    capture();
+    if (!event.repeat) inputChannelDigit(key);
+    return true;
+  }
+  if (confirm && digitBuffer && active!==el("query")) {
+    capture();
+    flushChannelDigits();
     return true;
   }
   if (cinemaActive()) {
@@ -373,6 +433,8 @@ function tvRemoteKey(action) {
     return true;
   }
   if (el("panel").open) return false;
+  const digitMatch = /^digit:([0-9])$/.exec(String(action || ""));
+  if (digitMatch) return inputChannelDigit(digitMatch[1]);
   if (action === "play") {
     if (player?.native) liveCommand("play");
     else if (player || video.currentSrc) video.play().catch(()=>{});
@@ -456,6 +518,16 @@ document.addEventListener("keydown",event=>{
   if (event.key==="/") {
     event.preventDefault();
     el("query").focus();
+    return;
+  }
+  if (/^[0-9]$/.test(event.key)) {
+    event.preventDefault();
+    if (!event.repeat) inputChannelDigit(event.key);
+    return;
+  }
+  if (event.key==="Enter" && digitBuffer) {
+    event.preventDefault();
+    flushChannelDigits();
     return;
   }
   if (event.key.toLowerCase()==="f") {
@@ -562,7 +634,7 @@ window.addEventListener("pagehide",()=>{
 document.addEventListener("visibilitychange",()=>{
   if (document.hidden && healthDirty) persistHealth();
   if (!document.hidden) {
-    sync(pairing);
+    if (Date.now() - lastSyncSuccessAt >= SYNC_VISIBILITY_COOLDOWN_MS) sync(pairing);
     if (!probeRunning) measure();
   }
 });

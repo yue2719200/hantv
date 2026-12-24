@@ -2,6 +2,26 @@
 
 本项目从 `0.1.0` 开始记录重要功能、架构与已知边界变更。
 
+## [0.5.7] - 2026-12-24
+
+### Android 原生可靠性与 R8 瘦身
+
+- `ProxyCore` 新增操作代际令牌（`opSeq`）与在途 `HttpURLConnection` 即时中止机制，解决订阅下载超时阻塞 `disable()` / `removeProfile()` / `onExit()` 以及过期回调重启代理的并发竞态；WebView 代理补充 `<local>`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`*.local` 与 `appassets.androidplatform.net` 绕过规则，保障局域网 Hub 访问不受代理影响；离线 Geo 数据库按 `VERSION_CODE:VERSION_NAME` 标记随新版 APK 自动刷新。
+- `LivePlayer` 切台停止时自动清空旧频道的 `C.TRACK_TYPE_VIDEO` / `C.TRACK_TYPE_AUDIO` 轨道选择覆写并重置画面透明态，退出释放时同步清理内置 OkHttp 线程池与连接池。
+- `StreamProbe` 非清单样本早停阈值由 512 字节提升至 2048 字节，彻底消除 0–187 移位 MPEG-TS 三同步字节嗅探盲区；`MainActivity` 改用 `BuildConfig.VERSION_NAME` 并补齐返回键 800 ms 防锁死看门狗。
+- 公开 Android 资产迁移至独立 `android/app/src/public/assets/app-public.html`（仅 `debug`/`release` 纳入），`local` 自用 APK 不再重复打包公开网页；`local` 与 `release` 构建启用 R8 代码裁剪与资源压缩（`minifyEnabled true` / `shrinkResources true`），并加固 `proguard-rules.pro` 保护 `@JavascriptInterface`、Mihomo JNI 与 AndroidX WebKit 代理边界。
+
+### 前端预检一致性、手势体验与桌面中继
+
+- 浏览器预检（`sync/watch/04-probe.js`）对齐原生策略：主清单按分辨率与码率优选前 3 变体、识别 `#EXT-X-KEY` 加密流并返回 `unknown`（「加密直播流」），并将非清单早停阈值统一为 2048 字节。
+- APK 全屏亮度/音量手势松手后抑制误触发控制栏点击；新增遥控器/键盘 `0–9` 数字键直输台号换台；前台恢复（`visibilitychange`）增加 60 秒云端同步冷却，减少无意义 KV 读取。
+- 修复桌面兼容中继（`scripts/desktop.mjs`）拉源未读取本地配置 `proxyUrl`、离线回退误读脱敏表而非 `work/local-channels.json`、以及非 HLS 直连流被硬编码当成 HLS 解析报错的问题。
+
+### CI 与发布自动化
+
+- `.github/workflows/ci.yml` 新增 `android-test` 任务，自动执行 `./gradlew testLocalUnitTest`。
+- 新增统一发布流水线脚本 `scripts/release.mjs`（`npm run release:verify` / `npm run release:build`），一键核验跨文件版本号一致、运行全套测试、构建与公开审计、APK 签名/16 KB 对齐及资产边界校验，并生成 `SHA256SUMS`。
+
 ## [0.5.6] - 2026-12-22
 
 ### 安全隔离与公开构建审计

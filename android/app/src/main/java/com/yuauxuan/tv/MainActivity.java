@@ -78,7 +78,14 @@ public class MainActivity extends Activity {
     private final Set<String> discoveredUrls = new HashSet<>();
     private boolean setupVisible = true;
     private boolean connecting = false;
+    private boolean backPending = false;
     private String savedUrl = "";
+    private final Runnable backTimeout = () -> {
+        if (!backPending) return;
+        backPending = false;
+        if (isFinishing() || isDestroyed()) return;
+        leavePage();
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -312,7 +319,7 @@ public class MainActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " YuanXuanTVAndroid/0.1.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " YuanXuanTVAndroid/" + BuildConfig.VERSION_NAME);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             settings.setSafeBrowsingEnabled(true);
         }
@@ -775,9 +782,16 @@ public class MainActivity extends Activity {
             super.onBackPressed();
             return;
         }
+        if (backPending) return;
+        backPending = true;
+        mainHandler.removeCallbacks(backTimeout);
+        mainHandler.postDelayed(backTimeout, 800);
         webView.evaluateJavascript(
                 "(function(){if(document.querySelector('dialog[open],.sidebar.is-open,.details-panel.is-open,#playerLayer:not(.is-hidden)')){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true;}return false;})()",
                 handled -> {
+                    mainHandler.removeCallbacks(backTimeout);
+                    if (!backPending) return;
+                    backPending = false;
                     if (!"true".equals(handled) && !isFinishing() && !isDestroyed()) {
                         leavePage();
                     }
@@ -811,6 +825,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
+        backPending = false;
         stopDiscovery();
         if (webView != null) {
             webView.stopLoading();

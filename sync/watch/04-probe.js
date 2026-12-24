@@ -1,23 +1,44 @@
 const BROWSER_PLAYLIST_SAMPLE_BYTES = 64 * 1024;
+const BROWSER_NON_PLAYLIST_SAMPLE_BYTES = 2 * 1024;
 const PROBE_PLAYING_CONCURRENCY = 2;
 
-function nextUris(text, truncated = false) {
+function playlistLines(text, truncated = false) {
   const rawLines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
   const limit = truncated && rawLines.length > 1 ? rawLines.length - 1 : rawLines.length;
-  const lines = rawLines.slice(0, limit).map(line=>line.trim());
+  return rawLines.slice(0, limit).map(line=>line.trim());
+}
+
+function hasEncryptedKey(text, truncated = false) {
+  const lines = playlistLines(text, truncated);
+  for (const line of lines) {
+    if (!line.toUpperCase().startsWith("#EXT-X-KEY:")) continue;
+    const match = line.match(/METHOD=([^,\s]+)/i);
+    if (match && match[1].toUpperCase() !== "NONE") return true;
+  }
+  return false;
+}
+
+function nextUris(text, truncated = false) {
+  const lines = playlistLines(text, truncated);
   const isMaster = lines.some(line=>line.toUpperCase().startsWith("#EXT-X-STREAM-INF"));
   if (isMaster) {
-    const links = [];
+    const scored = new Map();
     for (let index=0;index<lines.length;index++) {
-      if (!lines[index].toUpperCase().startsWith("#EXT-X-STREAM-INF")) continue;
+      const attrs = lines[index];
+      if (!attrs.toUpperCase().startsWith("#EXT-X-STREAM-INF")) continue;
+      const bandwidth = Number(attrs.match(/(?:^|[,:])BANDWIDTH=(\d+)/i)?.[1] || 0);
+      const resolution = attrs.match(/RESOLUTION=(\d+)x(\d+)/i);
+      const height = Number(resolution?.[2] || 0);
+      const score = height * 1_000_000_000 + Math.min(999_999_999, bandwidth);
       for (let next=index+1;next<lines.length;next++) {
         if (lines[next] && !lines[next].startsWith("#")) {
-          links.push(lines[next]);
+          const prev = scored.get(lines[next]);
+          if (prev === undefined || score > prev) scored.set(lines[next], score);
           break;
         }
       }
     }
-    return links.slice(0,2);
+    return [...scored.entries()].sort((a,b)=>b[1]-a[1]).slice(0,3).map(item=>item[0]);
   }
   const media = lines.filter(line=>line && !line.startsWith("#"));
   return media.slice(-2).reverse();
@@ -113,6 +134,7 @@ async function fetchBrowserSample(target, signal) {
   let length = 0;
   let reachedEof = false;
   let prefixChecked = false;
+  let isPlaylistPrefix = false;
   while (length<sample.length) {
     const {done,value} = await reader.read();
     if (done) {
@@ -122,15 +144,13 @@ async function fetchBrowserSample(target, signal) {
     const chunk = value.subarray(0,sample.length-length);
     sample.set(chunk,length);
     length += chunk.length;
-    if (!prefixChecked && length>=512) {
+    if (!prefixChecked && length>=16) {
       prefixChecked = true;
       const head = new TextDecoder().decode(sample.subarray(0,16)).replace(/^\uFEFF/,"").trimStart();
-      if (!head.startsWith("#") && length>=8192) break;
-      if (!head.startsWith("#") && !(sample[0]===0x47 || sample[0]===0x1a || sample[0]===70 || sample[0]===0x49 || sample[0]===0xff) && length>=2048) break;
+      isPlaylistPrefix = head.startsWith("#");
     }
-    if (prefixChecked && length>=8192) {
-      const head = new TextDecoder().decode(sample.subarray(0,16)).replace(/^\uFEFF/,"").trimStart();
-      if (!head.startsWith("#")) break;
+    if (prefixChecked && !isPlaylistPrefix && length>=BROWSER_NON_PLAYLIST_SAMPLE_BYTES) {
+      break;
     }
   }
   reader.cancel().catch(()=>{});
@@ -151,7 +171,7 @@ async function probeBrowser(target, epoch) {
   let timedOut = false;
   const timer = setTimeout(()=>{timedOut=true;controller.abort()},PROBE_TIMEOUT_MS);
   try {
-    const inspect = async (url, depth, visited) => {
+    const inspect = async (url, depth, visited, encryptedLeaf = false) => {
       if (depth >= 5) return {state:"bad",reason:"跳转层级过多"};
       if (visited.has(url)) return {state:"bad",reason:"跳转层级循环"};
       visited.add(url);
@@ -159,6 +179,8 @@ async function probeBrowser(target, epoch) {
       if (!fetched.ok) return {state:fetched.state,reason:fetched.reason};
       const text = new TextDecoder().decode(fetched.sample.subarray(0,fetched.length)).replace(/^\uFEFF/,"").trim();
       if (text.startsWith("#EXTM3U")) {
+        const isMaster = /#EXT-X-STREAM-INF/i.test(text);
+        const encrypted = !isMaster && hasEncryptedKey(text, fetched.truncated);
         const candidates = nextUris(text, fetched.truncated);
         if (!candidates.length) return {state:"bad",reason:"清单没有可播放地址"};
         let firstFailure = null;
@@ -166,7 +188,7 @@ async function probeBrowser(target, epoch) {
           let next;
           try {next = new URL(item,fetched.url).href} catch {firstFailure ??= {state:"bad",reason:"清单地址无效"}; continue;}
           if (!/^https?:/i.test(next)) {firstFailure ??= {state:"bad",reason:"清单协议不支持"}; continue;}
-          const child = await inspect(next, depth + 1, visited);
+          const child = await inspect(next, depth + 1, visited, encrypted);
           if (child.state==="ok") return child;
           firstFailure ??= child;
         }
@@ -176,9 +198,10 @@ async function probeBrowser(target, epoch) {
       if (looksLikeMedia(fetched.sample,fetched.length,text)) {
         return {state:"ok",ms:Math.round(performance.now()-started)};
       }
+      if (encryptedLeaf) return {state:"unknown",reason:"加密直播流"};
       return {state:"bad",reason:/^<(!doctype|html)/i.test(text)?"返回网页而非直播流":"内容不是直播流"};
     };
-    return await inspect(target, 0, new Set());
+    return await inspect(target, 0, new Set(), false);
   } catch (error) {
     if (generation!==epoch) return {cancelled:true};
     if (timedOut || error?.name==="AbortError") return {state:"bad",reason:"检测超时"};

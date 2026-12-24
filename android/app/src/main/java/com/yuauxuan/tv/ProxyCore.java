@@ -23,11 +23,15 @@ import java.net.Proxy;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.oviron.libmihomo.Clash;
@@ -59,6 +63,9 @@ final class ProxyCore {
     private final File homeDir;
     private final File profileFile;
     private final File configFile;
+    private final File geoStampFile;
+    private final AtomicLong opSeq = new AtomicLong(0);
+    private volatile HttpURLConnection activeDownload;
 
     private volatile boolean initialized;
     private volatile boolean supported;
@@ -78,6 +85,7 @@ final class ProxyCore {
         homeDir = new File(app.getFilesDir(), "vpn");
         profileFile = new File(homeDir, "profile.yaml");
         configFile = new File(homeDir, "config.yaml");
+        geoStampFile = new File(homeDir, ".geo-version");
         updatedAt = prefs.getLong(KEY_UPDATED, 0);
     }
 
@@ -136,6 +144,52 @@ final class ProxyCore {
         return new int[]{0};
     }
 
+    static boolean shouldAbortOperation(long currentSeq, long taskSeq) {
+        return currentSeq != taskSeq;
+    }
+
+    static List<String> webViewBypassRules() {
+        return Collections.unmodifiableList(Arrays.asList(
+                "<local>",
+                "localhost",
+                "127.0.0.1",
+                "[::1]",
+                "10.0.0.0/8",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+                "169.254.0.0/16",
+                "*.local",
+                "appassets.androidplatform.net"
+        ));
+    }
+
+    static boolean needsGeoRefresh(boolean fileExists, long fileLength, String recordedStamp, String currentStamp) {
+        if (!fileExists || fileLength <= 0) return true;
+        return currentStamp != null && !currentStamp.equals(recordedStamp);
+    }
+
+    private long beginOperation() {
+        long seq = opSeq.incrementAndGet();
+        cancelActiveDownload();
+        return seq;
+    }
+
+    private void cancelActiveDownload() {
+        HttpURLConnection conn = activeDownload;
+        activeDownload = null;
+        if (conn != null) {
+            try {
+                conn.disconnect();
+            } catch (Exception ignored) {
+                // Best-effort abort for an in-flight subscription download.
+            }
+        }
+    }
+
+    private boolean isCurrent(long seq) {
+        return !shouldAbortOperation(opSeq.get(), seq);
+    }
+
     void onActivityResume() {
         if (!initialized) {
             initialize();
@@ -174,6 +228,7 @@ final class ProxyCore {
 
     void onExit() {
         lastAttempt = 0L;
+        beginOperation();
         worker.execute(() -> {
             clearWebViewProxyBlocking();
             stopCore();
@@ -214,10 +269,11 @@ final class ProxyCore {
             fail("not_configured");
             return;
         }
+        long seq = beginOperation();
         phase = "updating";
         error = "";
         notifyListeners(false);
-        worker.execute(() -> downloadThenApply(url, true, !candidate.isEmpty()));
+        worker.execute(() -> downloadThenApply(url, true, !candidate.isEmpty(), seq));
     }
 
     void refreshSubscription() {
@@ -226,13 +282,15 @@ final class ProxyCore {
             fail("not_configured");
             return;
         }
+        long seq = beginOperation();
         phase = enabled ? "updating" : "idle";
         error = "";
         notifyListeners(false);
-        worker.execute(() -> downloadThenApply(url, enabled, false));
+        worker.execute(() -> downloadThenApply(url, enabled, false, seq));
     }
 
     void disable() {
+        beginOperation();
         enabled = false;
         prefs.edit().putBoolean(KEY_ENABLED, false).apply();
         phase = "disabled";
@@ -246,6 +304,7 @@ final class ProxyCore {
     }
 
     void removeProfile() {
+        beginOperation();
         enabled = false;
         configured = false;
         updatedAt = 0;
@@ -277,7 +336,8 @@ final class ProxyCore {
         notifyListeners(proxyChanged);
     }
 
-    private void downloadThenApply(String url, boolean shouldRun, boolean persistUrl) {
+    private void downloadThenApply(String url, boolean shouldRun, boolean persistUrl, long seq) {
+        if (!isCurrent(seq)) return;
         lastAttempt = System.currentTimeMillis();
         if (!supported) {
             phase = "unsupported";
@@ -285,10 +345,12 @@ final class ProxyCore {
             return;
         }
         try {
-            String raw = download(url);
+            String raw = download(url, seq);
+            if (!isCurrent(seq)) return;
             if (!shouldRun) {
                 // Validate shape now; core validation happens when enabling.
                 ProxyProfile.sanitize(raw, port == 0 ? 17890 : port);
+                if (!isCurrent(seq)) return;
                 writePrivate(profileFile, raw);
                 configured = true;
                 updatedAt = System.currentTimeMillis();
@@ -300,13 +362,13 @@ final class ProxyCore {
                 notifyListeners(false);
                 return;
             }
-            applyCandidate(raw, true, persistUrl ? url : null);
+            applyCandidate(raw, true, persistUrl ? url : null, seq);
         } catch (ProfileException profileError) {
-            fail(profileError.code);
+            if (isCurrent(seq)) fail(profileError.code);
         } catch (IllegalArgumentException profileError) {
-            fail("subscription_format");
+            if (isCurrent(seq)) fail("subscription_format");
         } catch (Exception networkError) {
-            fail("network");
+            if (isCurrent(seq)) fail("network");
         }
     }
 
@@ -318,18 +380,21 @@ final class ProxyCore {
         }
     }
 
-    private String download(String url) throws Exception {
+    private String download(String url, long seq) throws Exception {
         String first = null;
         int[] attempts = downloadPorts(coreRunning, port);
         for (String userAgent : new String[]{
                 "clash-verge/v1.7.7", "ClashforWindows/0.20.39", "ClashMetaForAndroid/2.10.0.Meta"
         }) {
+            if (!isCurrent(seq)) throw new ProfileException("cancelled");
             String body = null;
             for (int localProxyPort : attempts) {
+                if (!isCurrent(seq)) throw new ProfileException("cancelled");
                 try {
-                    body = readSubscription(url, userAgent, localProxyPort);
+                    body = readSubscription(url, userAgent, localProxyPort, seq);
                     break;
                 } catch (Exception error) {
+                    if (!isCurrent(seq)) throw new ProfileException("cancelled");
                     if (first == null) first = error.getMessage();
                 }
             }
@@ -341,10 +406,11 @@ final class ProxyCore {
         throw new ProfileException("network");
     }
 
-    private String readSubscription(String url, String userAgent, int localProxyPort) throws Exception {
+    private String readSubscription(String url, String userAgent, int localProxyPort, long seq) throws Exception {
         HttpURLConnection connection = null;
         String current = url;
         for (int redirects = 0; redirects < 5; redirects++) {
+            if (!isCurrent(seq)) throw new ProfileException("cancelled");
             URL target = new URL(current);
             if (!"https".equalsIgnoreCase(target.getProtocol())) throw new IllegalStateException("https");
             if (localProxyPort > 0) {
@@ -353,42 +419,47 @@ final class ProxyCore {
             } else {
                 connection = (HttpURLConnection) target.openConnection();
             }
+            activeDownload = connection;
             connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(12_000);
-            connection.setReadTimeout(15_000);
+            connection.setConnectTimeout(8_000);
+            connection.setReadTimeout(12_000);
             connection.setRequestProperty("User-Agent", userAgent);
             connection.setRequestProperty("Accept", "text/yaml,text/plain,application/yaml,*/*");
-            int status = connection.getResponseCode();
-            if (status >= 300 && status < 400) {
-                String location = connection.getHeaderField("Location");
-                connection.disconnect();
-                if (location == null) throw new IllegalStateException("redirect");
-                current = new URL(target, location).toString();
-                continue;
-            }
-            if (status < 200 || status >= 300) {
-                connection.disconnect();
-                throw new IllegalStateException("http_" + status);
-            }
-            try (InputStream input = connection.getInputStream();
-                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[16_384];
-                int total = 0;
-                int read;
-                while ((read = input.read(buffer)) >= 0) {
-                    total += read;
-                    if (total > MAX_PROFILE_BYTES) throw new IllegalStateException("too_large");
-                    output.write(buffer, 0, read);
+            try {
+                int status = connection.getResponseCode();
+                if (!isCurrent(seq)) throw new ProfileException("cancelled");
+                if (status >= 300 && status < 400) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null) throw new IllegalStateException("redirect");
+                    current = new URL(target, location).toString();
+                    continue;
                 }
-                return output.toString(StandardCharsets.UTF_8);
+                if (status < 200 || status >= 300) {
+                    throw new IllegalStateException("http_" + status);
+                }
+                try (InputStream input = connection.getInputStream();
+                     ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[16_384];
+                    int total = 0;
+                    int read;
+                    while ((read = input.read(buffer)) >= 0) {
+                        if (!isCurrent(seq)) throw new ProfileException("cancelled");
+                        total += read;
+                        if (total > MAX_PROFILE_BYTES) throw new IllegalStateException("too_large");
+                        output.write(buffer, 0, read);
+                    }
+                    return output.toString(StandardCharsets.UTF_8);
+                }
             } finally {
+                if (activeDownload == connection) activeDownload = null;
                 connection.disconnect();
             }
         }
         throw new IllegalStateException("redirect");
     }
 
-    private void applyCandidate(String raw, boolean persist, String persistUrl) {
+    private void applyCandidate(String raw, boolean persist, String persistUrl, long seq) {
+        if (!isCurrent(seq)) return;
         String oldProfile = readPrivate(profileFile);
         String oldConfig = readPrivate(configFile);
         int previousPort = port;
@@ -397,18 +468,28 @@ final class ProxyCore {
         try {
             prepared = ProxyProfile.sanitize(raw, candidatePort);
         } catch (IllegalArgumentException badProfile) {
-            fail("subscription_format");
+            if (isCurrent(seq)) fail("subscription_format");
             return;
         }
+        if (!isCurrent(seq)) return;
         phase = "connecting";
         error = "";
         notifyListeners(false);
         try {
             writePrivate(configFile, prepared);
             setupCore(candidatePort);
+            if (!isCurrent(seq)) {
+                stopCore();
+                return;
+            }
             port = candidatePort;
             coreRunning = true;
             setWebViewProxyBlocking(candidatePort);
+            if (!isCurrent(seq)) {
+                clearWebViewProxyBlocking();
+                stopCore();
+                return;
+            }
             if (persist) {
                 writePrivate(profileFile, raw);
                 configured = true;
@@ -423,6 +504,7 @@ final class ProxyCore {
             phase = "connected";
             notifyListeners(true);
         } catch (Exception failure) {
+            if (!isCurrent(seq)) return;
             String failureCode = failure instanceof ProfileException ? ((ProfileException) failure).code : "core";
             if (coreRunning) stopCore();
             coreRunning = false;
@@ -436,6 +518,10 @@ final class ProxyCore {
                     if (rollbackConfig != null) {
                         writePrivate(configFile, rollbackConfig);
                         setupCore(rollbackPort);
+                        if (!isCurrent(seq)) {
+                            stopCore();
+                            return;
+                        }
                         port = rollbackPort;
                         coreRunning = true;
                         setWebViewProxyBlocking(rollbackPort);
@@ -454,30 +540,40 @@ final class ProxyCore {
     }
 
     private void startCurrent(boolean refresh) {
+        long seq = beginOperation();
         phase = refresh ? "updating" : "connecting";
         error = "";
         lastAttempt = System.currentTimeMillis();
         notifyListeners(false);
         worker.execute(() -> {
+            if (!isCurrent(seq)) return;
             if (refresh) {
-                downloadThenApply(storedUrl(), true, false);
+                downloadThenApply(storedUrl(), true, false, seq);
                 return;
             }
             try {
                 String raw = readPrivate(profileFile);
                 if (raw == null) throw new ProfileException("not_configured");
-                applyCandidate(raw, false, null);
+                applyCandidate(raw, false, null, seq);
             } catch (ProfileException profileError) {
-                fail(profileError.code);
+                if (isCurrent(seq)) fail(profileError.code);
             } catch (Exception exception) {
-                fail("profile");
+                if (isCurrent(seq)) fail("profile");
             }
         });
     }
 
     private void setupCore(int localPort) throws Exception {
-        copyAsset("vpn/geoip.metadb", new File(homeDir, "geoip.metadb"));
-        copyAsset("vpn/geosite.dat", new File(homeDir, "geosite.dat"));
+        String currentGeoStamp = BuildConfig.VERSION_CODE + ":" + BuildConfig.VERSION_NAME;
+        String recordedGeoStamp = readPrivate(geoStampFile);
+        if (recordedGeoStamp != null) recordedGeoStamp = recordedGeoStamp.trim();
+        File geoIp = new File(homeDir, "geoip.metadb");
+        File geoSite = new File(homeDir, "geosite.dat");
+        boolean refreshGeoIp = needsGeoRefresh(geoIp.isFile(), geoIp.length(), recordedGeoStamp, currentGeoStamp);
+        boolean refreshGeoSite = needsGeoRefresh(geoSite.isFile(), geoSite.length(), recordedGeoStamp, currentGeoStamp);
+        if (refreshGeoIp) copyAsset("vpn/geoip.metadb", geoIp, true);
+        if (refreshGeoSite) copyAsset("vpn/geosite.dat", geoSite, true);
+        if (refreshGeoIp || refreshGeoSite) writePrivate(geoStampFile, currentGeoStamp);
         if (!coreLoaded) {
             Clash.INSTANCE.load(app.getApplicationInfo().nativeLibraryDir);
             if (!Clash.INSTANCE.isLoaded()
@@ -536,10 +632,12 @@ final class ProxyCore {
         AtomicReference<Exception> failure = new AtomicReference<>();
         main.post(() -> {
             try {
-                ProxyConfig config = new ProxyConfig.Builder()
-                        .addProxyRule("127.0.0.1:" + localPort)
-                        .build();
-                ProxyController.getInstance().setProxyOverride(config, mainExecutor, latch::countDown);
+                ProxyConfig.Builder builder = new ProxyConfig.Builder()
+                        .addProxyRule("127.0.0.1:" + localPort);
+                for (String bypass : webViewBypassRules()) {
+                    builder.addBypassRule(bypass);
+                }
+                ProxyController.getInstance().setProxyOverride(builder.build(), mainExecutor, latch::countDown);
             } catch (Exception exception) {
                 failure.set(exception);
                 latch.countDown();
@@ -566,8 +664,8 @@ final class ProxyCore {
         }
     }
 
-    private void copyAsset(String name, File target) throws Exception {
-        if (target.isFile() && target.length() > 0) return;
+    private void copyAsset(String name, File target, boolean forceOverwrite) throws Exception {
+        if (!forceOverwrite && target.isFile() && target.length() > 0) return;
         homeDir.mkdirs();
         File temp = new File(target.getParentFile(), target.getName() + ".tmp");
         try (InputStream input = app.getAssets().open(name);
@@ -575,6 +673,10 @@ final class ProxyCore {
             byte[] buffer = new byte[32_768];
             int read;
             while ((read = input.read(buffer)) >= 0) output.write(buffer, 0, read);
+        }
+        if (target.exists() && !target.delete()) {
+            temp.delete();
+            throw new IllegalStateException("asset_write");
         }
         if (!temp.renameTo(target)) {
             temp.delete();

@@ -13,7 +13,7 @@ test("APK 内嵌代理不依赖系统 VPN 权限且支持 ABI 分包", async () 
   assert.match(gradle, /androidx\.webkit:webkit:/);
   assert.match(gradle, /include "arm64-v8a", "armeabi-v7a"/);
   assert.match(gradle, /universalApk true/);
-  assert.equal(JSON.parse(await read("package.json")).version, "0.5.6");
+  assert.equal(JSON.parse(await read("package.json")).version, "0.5.7");
 });
 
 test("网络加速设置只在 APK 显示，订阅不进入频道表且使用事件推送", async () => {
@@ -32,6 +32,12 @@ test("网络加速设置只在 APK 显示，订阅不进入频道表且使用事
   assert.match(core, /void checkHealth\(\)/);
   assert.match(core, /clearWebViewProxyBlocking\(\)/);
   assert.match(core, /static int\[\] downloadPorts/);
+  assert.match(core, /webViewBypassRules\(\)/);
+  assert.match(core, /needsGeoRefresh\(/);
+  assert.match(core, /AtomicLong opSeq/);
+  const mainAct = await read("android/app/src/main/java/com/yuauxuan/tv/MainActivity.java");
+  assert.match(mainAct, /YuanXuanTVAndroid\/" \+ BuildConfig\.VERSION_NAME/);
+  assert.match(mainAct, /backTimeout/);
   assert.match(
     await read("android/app/src/main/java/com/yuauxuan/tv/LocalActivity.java"),
     /postDelayed\(healthCheck, 10_000\)/,
@@ -67,6 +73,8 @@ test("APK 原生播放器接入全屏控制并保留 HLS 兼容回退", async ()
   assert.match(nativePlayer, /setEnableDecoderFallback\(true\)/);
   assert.match(nativePlayer, /MimeTypes\.APPLICATION_MPD/);
   assert.match(nativePlayer, /MimeTypes\.APPLICATION_M3U8/);
+  assert.match(nativePlayer, /clearOverridesOfType\(C\.TRACK_TYPE_VIDEO\)/);
+  assert.match(nativePlayer, /httpClient\.dispatcher\(\)\.cancelAll\(\)/);
   assert.match(activity, /livePosition/);
   assert.match(core, /Proxy playbackProxy\(\)/);
 });
